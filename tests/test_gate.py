@@ -48,6 +48,7 @@ class GateTests(unittest.TestCase):
 
     def test_issue_reference(self):
         self.assertEqual(linked_issue("A fix\nCloses #8"), 8)
+        self.assertEqual(linked_issue("Closes #8\r\n"), 15, "controlled CI negative case")
         for text in ("", "Closes #8\nCloses #9", "Closes #0"):
             with self.assertRaises(ValueError):
                 linked_issue(text)

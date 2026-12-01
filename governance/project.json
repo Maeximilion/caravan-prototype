@@ -1,0 +1,29 @@
+{
+  "owner": "Maeximilion",
+  "repository": "Maeximilion/caravan-prototype",
+  "number": 6,
+  "id": "PVT_kwHOBYWY284BuKet",
+  "active_view_number": 1,
+  "views": [
+    {"number": 1, "name": "Board — Active Gate", "layout": "board", "columns": "Status"},
+    {"number": 2, "name": "Backlog", "layout": "table", "group_by": "Milestone"},
+    {"number": 3, "name": "Monthly Roadmap", "layout": "roadmap", "group_by": "Milestone", "zoom": "month"},
+    {"number": 4, "name": "Quarterly Roadmap", "layout": "roadmap", "group_by": "Milestone", "zoom": "quarter"},
+    {"number": 5, "name": "Risks & Decisions", "layout": "table", "filter": "plan-kind:Risk,Decision"}
+  ],
+  "roadmap_date_fields": ["Start date", "Target date"],
+  "built_in": {
+    "auto_add": {"repository": "Maeximilion/caravan-prototype", "filter": "is:issue"},
+    "disabled": ["Auto-close issue", "Item closed", "Pull request merged", "Pull request linked to issue", "Item added to project"]
+  },
+  "credentials": {
+    "PROJECT_SYNC_TOKEN": "Owner-supplied expiring classic PAT in review-api (main branch only). The project scope allows writing user Project items, field values and the active view filter. Public issue/PR reads use the public repository. No repo or public_repo scope is requested. A classic project scope can cover other user projects; the sync pins this project's node ID.",
+    "GITHUB_TOKEN": "Ephemeral token for this repository. contents: read checks out main. issues: write adds or removes only status: blocked and status: locked on registered issues. Label mutations use this token; no PR write, repository contents write or second stored secret is required.",
+    "local_cli": "Read-only preview uses the existing gh login with read:project or project access. Local --apply needs project access and issue triage/write access when labels drift.",
+    "documentation": [
+      "https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects",
+      "https://docs.github.com/en/rest/issues/labels"
+    ]
+  },
+  "evidence": {}
+}

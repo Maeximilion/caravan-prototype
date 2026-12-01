@@ -1,0 +1,65 @@
+name: Project sync
+on:
+  issues:
+    types: [opened, edited, reopened, closed, labeled, unlabeled, milestoned, demilestoned]
+  workflow_run:
+    workflows: ["PR validation"]
+    types: [completed]
+  push:
+    branches: [main]
+    paths: ['governance/**', 'automation/project_sync.py', '.github/workflows/project-sync.yml']
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Apply changes after read-back'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: caravan-project-sync
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: >-
+      github.repository == 'Maeximilion/caravan-prototype' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.event == 'pull_request' &&
+         github.event.workflow_run.status == 'completed' &&
+         github.event.workflow_run.path == '.github/workflows/pr-validation.yml' &&
+         github.event.workflow_run.repository.full_name == github.repository &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         github.event.workflow_run.pull_requests[0].base.ref == 'main' &&
+         github.event.workflow_run.pull_requests[0].base.repo.id == github.event.repository.id &&
+         github.event.workflow_run.pull_requests[0].head.sha == github.event.workflow_run.head_sha &&
+         !github.event.workflow_run.pull_requests[1]))
+    runs-on: ubuntu-latest
+    environment: review-api
+    timeout-minutes: 10
+    steps:
+      # Always read the current default branch. The candidate supplies no files or commands.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - name: Reconcile registered project items
+        env:
+          GH_TOKEN: ${{ secrets.PROJECT_SYNC_TOKEN }}
+          ISSUE_LABEL_TOKEN: ${{ github.token }}
+          APPLY: ${{ github.event_name != 'workflow_dispatch' || inputs.apply }}
+        shell: bash
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo '::error::Configure PROJECT_SYNC_TOKEN in the main-only review-api environment.'
+            echo 'Project sync awaits PROJECT_SYNC_TOKEN in the main-only review-api environment. No project writes were attempted.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          flags=()
+          if [[ "$APPLY" == "true" ]]; then flags+=(--apply); fi
+          python3 automation/project_sync.py "${flags[@]}"

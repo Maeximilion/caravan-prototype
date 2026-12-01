@@ -90,8 +90,9 @@ class ProjectSyncTests(unittest.TestCase):
             ops = sync.issue_label_operations([("issue", {"status: blocked"}, {"status: locked"})], self.repo)
         self.assertEqual([(op[0], op[1]["labelIds"]) for op in ops],
                          [("addLabelsToLabelable", ["B"]), ("removeLabelsFromLabelable", ["L"])])
-        with patch.dict(sync.os.environ, {"GITHUB_ACTIONS": "true", "GH_TOKEN": "project-fixture",
-                                          "ISSUE_LABEL_TOKEN": "repo-fixture"}), \
+        test_environment = {"GITHUB_ACTIONS": "true", "GH_TOKEN": "project-fixture",
+                            "ISSUE_LABEL_TOKEN": "repo-fixture"}
+        with patch.object(sync, "os", Mock(environ=test_environment)), \
                 patch.object(sync.subprocess, "run", return_value=Mock(stdout=b'{"data":{}}')) as run:
             list(sync.write_batch(ops, issue_write=True))
             self.assertEqual(run.call_args.kwargs["env"]["GH_TOKEN"], "repo-fixture")

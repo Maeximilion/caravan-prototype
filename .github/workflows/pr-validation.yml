@@ -2,12 +2,13 @@ name: PR validation
 on:
   pull_request:
     branches: [main]
-    types: [opened, edited, reopened, synchronize, ready_for_review]
+    types: [opened, edited, reopened, synchronize, ready_for_review, converted_to_draft, closed]
 permissions:
   contents: read
 jobs:
   policy:
     name: policy-check
+    if: github.event.action != 'closed' && github.event.action != 'converted_to_draft'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -27,6 +28,7 @@ jobs:
           python automation/source_check.py "$HEAD_SHA"
   tests:
     name: automation-tests
+    if: github.event.action != 'closed' && github.event.action != 'converted_to_draft'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

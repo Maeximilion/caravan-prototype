@@ -1,0 +1,53 @@
+# Claude review preparation
+
+The bootstrap controller can verify PR metadata. A successful **Review metadata only** job records the reviewed subject and `action_required`. An authenticated closed or draft PR records `skipped`. The external Claude review remains outstanding. The job must never be selected as the required `claude-review` check.
+
+## Run locally
+
+```sh
+python -B -m unittest discover -s tests -p "test_review*.py" -v
+python -B -m automation.review status
+```
+
+The status command exits 2 while inference is inactive. Tests use synthetic inputs and make zero network requests.
+
+## What runs on GitHub
+
+Once installed on the default branch, a successful `PR validation` wakes the read-only controller. It checks out the trusted main revision, reads the registered workflow and run back from GitHub, checks the run attempt, open PR, same-repository owner, target branch, base and head. It paginates changed filenames including rename sources, calls the shared gate policy and rereads the PR and main before reporting. A failed gate, truncated list, stale revision, missing association or unavailable API stops preparation. The job executes no PR code or artifacts and loads no deployment environment or model credentials. An issue comment or bot reply cannot start this workflow. For a paused governance resume, the controller reads the proposed policy as a verified blob and checks the exact owner comment, gate, base, head and narrow path list using the same functions as the PR gate.
+
+The mock-result validator requires complete path coverage, valid diff anchors and complete findings. `mock_clean` is a fixture verdict. The fingerprint binds repository, PR, base, head, policy, prompt, model and input manifest. The model never chooses its fingerprint, spend or publication rights.
+
+## What the integration fixtures exercise
+
+`automation/review_attempt.py` connects the ordinary PR review stages using separate, injected transports. Its fixtures use a synthetic repository, a synthetic private ledger, a mock Messages response and a mock publisher. The standard-library HTTPS transports in `automation/review_transport.py` support GitHub read, private-ledger and COMMENT-publisher scopes and a fixed Anthropic Messages endpoint. Each accepts only its role's credential. The default configuration keeps paid and write transports inactive. The private ledger can persist immutable model receipts using the same CAS and reject conflicting writes.
+
+- The text collector verifies full Git trees and blob hashes on both revisions. It checks every changed path against the REST file inventory, reconstructs the changed lines and unchanged gaps from the exact patch, and loads the trusted explicit list of caller/contract paths. It paginates commit messages, reviews, inline discussions and issue comments. Missing data, unrelated merge bases, oversized payloads, unapproved paths, known secret patterns and unsupported binaries prevent a request. Changed binary assets need a separately verified provenance and human-review path before they can be supported.
+- The private-ledger adapter reads one explicitly configured private host, tied to the pool. Its GraphQL commit uses the branch node ID and the exact expected head OID. A concurrent modification or unconfirmed write never grants a request. The mock provider receives one bounded Messages call. A timeout keeps the full reservation. A repeat with an authentic completed receipt can repair publication without buying a second inference. [GitHub commit API](https://docs.github.com/en/graphql/reference/commits#createcommitonbranch) · [Anthropic Messages](https://platform.claude.com/docs/en/api/messages/create)
+- The publisher rechecks the full fingerprint and current PR before posting a COMMENT review with checked inline anchors. Only its configured independent identity can supply the matching review and one editable summary. A stale base or head stops publication. The fixture proves a duplicate produces zero additional comments.
+
+## Manual smoke workflow
+
+The **Owner review smoke** workflow accepts one PR number on trusted `main`. Its first job reads the committed policy. The default `metadata-only` mode skips the environment job and requests no environment credentials. A configuration with reviewed evidence, private host and model settings can enable `approved-inference`. The owner then dispatches the workflow for the approved PR. Automatic paid reviews remain outside this smoke workflow.
+
+The read stage verifies the latest validation run, successful `policy-check` and `automation-tests`, unmodified validation workflow, gate and full input. A separate step identifies the publisher using its own GraphQL viewer and compares it with the PR author before reservation. The ledger step verifies a private owner approval for the specific PR/base/head, publisher, config and budget. After reservation the runner rechecks the full fingerprint. The inference step receives only the Anthropic credential, rechecks public PR/main revisions and consumes its fresh reservation at most once. Settlement and publication each receive just the required role credentials. The ephemeral hosted runner retains handoff files under its private temporary directory until the job ends. No artifact or log contains the review payload.
+
+The approved private host must already have an `automation-state` branch, restricted writers and two files. Initialize `review-budget.json` with integer `schema_version` 1, the chosen `pool` and an empty `entries` object once for a genuinely unused pool. Existing usage and outstanding reservations require an authoritative opening balance. Supply `review-approval.json` privately with the following fields:
+
+- Scope fields are `owner`, `repository`, `pool`, integer `pr`, exact `base` and `head`, `publisher_id` and `config_digest`. The digest is SHA-256 of parsed trusted policy re-encoded as sorted-key compact JSON. The approval's UTC-aware ISO timestamps `valid_from` and `valid_until` limit the authorized window.
+- The private approver records `consumer_perimeter_verified`, `provider_maximum_verified`, `auto_topup_disabled`, `main_environment_verified`, `publisher_independence_verified` and `utc_period_verified` only after inspecting actual evidence. All six must be true. Integer `maximum_monthly_usd` must match the shared ceiling.
+- The exact evidence digests for `bounded_account_evidence`, `isolation_evidence` and `absolute_input_bound_evidence` must match the three SHA-256 values in the reviewed policy. Keep the underlying evidence private. The record attests to the human checks. Its existence alone cannot verify a provider's billing behavior.
+- Protected environment credentials are `REVIEW_LEDGER_TOKEN` for the one private host, `REVIEW_PUBLISHER_TOKEN` for the independent COMMENT identity and `ANTHROPIC_API_KEY` for the inference step. Their live scope and identity need verification. A timeout or interrupted receipt write can leave a full reservation pending for owner reconciliation. Another dispatch cannot spend for the same unresolved fingerprint.
+
+## Shared budget
+
+The monthly ceiling is **USD 50 across all consumers**. The offline ledger transitions use integer microdollars, round request bounds upward, reserve before dispatch, hold unknown usage, detect stale snapshots and settle an authenticated final amount at most once. Unresolved old-month reservations block rollover. A duplicate request returns the same state and grants no dispatch. The caller must commit a new reservation atomically against the old Git object SHA before making its single request. A process-local digest check alone cannot coordinate concurrent writers.
+
+The cost function covers only standard input and output tokens. Any enabled surcharge, tool, caching tier or pricing uncertainty must block dispatch until included in the conservative maximum. A token count is an estimate. A safe upper bound must cover the entire actual request. Anthropic publicly lists `claude-sonnet-5-5`. Account availability, provider-period alignment and entitlement are still unverified. [Model overview](https://platform.claude.com/docs/en/models/overview) · [Pricing](https://platform.claude.com/docs/en/about-claude/pricing) · [Token counting](https://platform.claude.com/docs/en/build-with-claude/token-counting)
+
+## Evidence required before live activation
+
+1. Record the allowed account and spend perimeter, other consumers, maximum provider exposure, disabled auto-top-up, agreed billing period, approved versioned model/prices and maximum in/out tokens. Missing evidence keeps paid calls disabled.
+2. Select one private ledger host for the shared pool. Bind the only authorized writer, persist reservations on `automation-state` by atomic compare-and-swap, then exercise actual conflict, settlement, duplicate, timeout and rollover behavior there. Historical entries and reservations survive failures.
+3. Verify `review-api` isolation on the actual repository. Record the successful trusted-main dummy test and the refused PR, branch-dispatch and tag deployments. All privileged tokens need the correct isolated environment. The owner personally supplies the real API credential only after those checks.
+4. Verify the separately credentialed deployment steps against the selected host, current provider account, independent publisher and actual rights. Bind trusted task-specific allowlisted context. The reservation must cover the model's entire verified context plus bounded output at the approved tariff. The smoke workflow serializes runs per PR and performs a full review for each new fingerprint. Binary provenance, a compatible incremental baseline, controlled paid retry, the final merge guard and live read-back still require separate evidence.
+5. Within a committed reservation, run a small authorized real review and test an updated head, stale result and duplicate. Require an authentic complete review for the exact revision before enabling a required `claude-review` check. Only the owner merges.

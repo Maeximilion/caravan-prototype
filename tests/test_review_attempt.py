@@ -1,0 +1,251 @@
+import base64
+import copy
+from datetime import datetime, timezone
+import hashlib
+import json
+import unittest
+
+from automation import review
+from automation.gate import authorize, linked_issue
+from automation.review_adapters import PrivateLedger
+from automation.review_attempt import run_attempt
+from automation.review_collect import anchors
+from automation.review_transport import github_transport, messages_transport
+
+
+class Fixture:
+    def __init__(self):
+        self.repo = {"full_name": review.REPOSITORY}
+        self.base, self.head, self.path = "a" * 40, "b" * 40, "docs/game.md"
+        self.pr = {"number": 7, "state": "open", "draft": False, "title": "Sample",
+                   "user": {"login": review.OWNER, "type": "User", "node_id": "author"},
+                   "base": {"sha": self.base, "repo": self.repo, "ref": "main"},
+                   "head": {"sha": self.head, "repo": self.repo}, "body": "Closes #1",
+                   "changed_files": 1, "commits": 1, "comments": 0, "review_comments": 0}
+        self.api = {"pulls/7": self.pr,
+                    f"compare/{self.base}...{self.head}?per_page=1": {"merge_base_commit": {"sha": self.base}}}
+        for commit, tree_id, data in ((self.base, "c" * 40, b"old\n"), (self.head, "d" * 40, b"new\n")):
+            oid = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+            entry = {"path": self.path, "type": "blob", "mode": "100644", "sha": oid, "size": len(data)}
+            self.api[f"git/commits/{commit}"] = {"sha": commit, "tree": {"sha": tree_id}}
+            self.api[f"git/trees/{tree_id}?recursive=1"] = {"sha": tree_id, "truncated": False, "tree": [entry]}
+            self.api[f"git/blobs/{oid}"] = {"sha": oid, "size": len(data), "encoding": "base64",
+                                            "content": base64.b64encode(data).decode()}
+        self.page = "?per_page=100&page=1"
+        self.api["pulls/7/files" + self.page] = [
+            {"filename": self.path, "status": "modified", "patch": "@@ -1 +1 @@\n-old\n+new"}]
+        self.api["pulls/7/commits" + self.page] = [{"sha": self.head, "commit": {"message": "Fixture"}}]
+        for path in ("pulls/7/reviews", "pulls/7/comments", "issues/7/comments"):
+            self.api[path + self.page] = []
+        self.host = "example/private-budget"
+        self.oid = "1" * 40
+        self.private = True
+        self.entries, self.receipts = {}, {}
+        self.posts, self.model_calls = [], 0
+        self.conflict = False
+        self.timeout = False
+        self.config = dict(review.read_policy("review-policy.json"), mode="approved-inference",
+                           approved_model="fixture", ledger_host=self.host, pool="one",
+                           approved_price_version="fixture-rate", input_token_bound=200,
+                           verified_model_context_tokens=200,
+                           output_token_limit=100, input_price_per_million_microusd=2_000_000,
+                           output_price_per_million_microusd=10_000_000, max_bytes=20000,
+                           approved_paths=[self.path], publisher_id="independent",
+                           bounded_account_evidence="fixture", isolation_evidence="fixture",
+                           absolute_input_bound_evidence="fixture")
+
+    def ledger_api(self, method, path, body):
+        root = f"repos/{self.host}"
+        if path == root:
+            return {"full_name": self.host, "private": self.private}
+        if path == root + "/git/ref/heads/automation-state":
+            return {"ref": "refs/heads/automation-state", "node_id": "ledger-branch",
+                    "object": {"type": "commit", "sha": self.oid}}
+        if path == root + "/contents/review-budget.json?ref=" + self.oid:
+            data = json.dumps({"schema_version": 1, "pool": "one", "entries": self.entries}).encode()
+            return {"type": "file", "size": len(data), "encoding": "base64",
+                    "content": base64.b64encode(data).decode()}
+        assert path == "graphql" and method == "POST"
+        commit = body["variables"]["input"]
+        assert commit["branch"] == {"id": "ledger-branch"}
+        if self.conflict or commit["expectedHeadOid"] != self.oid:
+            return {"errors": [{"message": "stale head"}]}
+        self.oid = hashlib.sha1(self.oid.encode()).hexdigest()
+        self.entries = json.loads(base64.b64decode(commit["fileChanges"]["additions"][0]["contents"]))["entries"]
+        return {"data": {"createCommitOnBranch": {"commit": {"oid": self.oid}}}}
+
+    def publisher(self, method, path, body):
+        path = path.removeprefix(f"repos/{review.REPOSITORY}/")
+        if method == "GET":
+            return self.api[path]
+        self.posts.append((method, path, body))
+        assert method == "POST"
+        if path == "pulls/7/reviews":
+            assert body["event"] == "COMMENT"
+            row = {"id": 1, "user": {"node_id": "independent"}, "commit_id": body["commit_id"],
+                   "state": "COMMENTED", "body": body["body"]}
+        else:
+            assert path == "issues/7/comments"
+            row = {"id": 2, "user": {"node_id": "independent"}, "body": body["body"]}
+            self.pr["comments"] += 1
+        self.api[path + self.page].append(row)
+        return row
+
+    def model(self, path, headers, body):
+        self.model_calls += 1
+        assert list(self.entries.values())[0]["actual"] is None
+        assert path == "/v1/messages" and "tools" not in body
+        if self.timeout:
+            raise TimeoutError("fixture")
+        output = {"schema_version": 1, "complete": True, "summary": "Mock", "coverage": [self.path],
+                  "findings": [], "limitations": []}
+        return {"id": "mock-id", "type": "message", "role": "assistant", "stop_reason": "end_turn",
+                "model": body["model"], "content": [{"type": "text", "text": json.dumps(output)}],
+                "usage": {"input_tokens": 40, "output_tokens": 10}}
+
+    def save(self, key, record):
+        assert key not in self.receipts
+        self.receipts[key] = record
+
+    def load(self, key):
+        return self.receipts.get(key)
+
+    def run(self):
+        def verify():
+            return self.pr, review.digest(self.config)
+        return run_attempt(self.config, subject=verify, read=self.api.__getitem__,
+                           private_ledger=PrivateLedger(self.ledger_api, host=self.host, pool="one"),
+                           inference=self.model, publisher=self.publisher, receipts=self,
+                           clock=lambda: datetime(2026, 12, 1, tzinfo=timezone.utc))
+
+
+class ReviewAttemptTests(unittest.TestCase):
+    def test_isolated_transports_dispatch_only_expected_actions(self):
+        sent = []
+        def fake_send(host, method, path, headers, body):
+            sent.append((host, method, path))
+            return {}
+        reader = github_transport("fixture", role="reader", repository=review.REPOSITORY, send=fake_send)
+        publisher = github_transport("fixture", role="publisher", repository=review.REPOSITORY, send=fake_send)
+        root = f"repos/{review.REPOSITORY}"
+        reader("GET", root + "/pulls/7", None)
+        with self.assertRaises(ValueError):
+            reader("POST", root + "/pulls/7/reviews", {})
+        with self.assertRaises(ValueError):
+            publisher("POST", root + "/pulls/7/reviews", {"event": "APPROVE"})
+        with self.assertRaises(ValueError):
+            reader("GET", "repos/example/another", None)
+        messages_transport("fixture", send=fake_send)("/v1/messages", {"anthropic-version": "2026-10-21"},
+                                                       {"stream": False})
+        self.assertEqual(sent, [("api.github.com", "GET", "/" + root + "/pulls/7"),
+                                ("api.anthropic.com", "POST", "/v1/messages")])
+
+    def test_private_receipt_persistence_is_idempotent(self):
+        f = Fixture()
+        key = f.run()
+        ledger = PrivateLedger(f.ledger_api, host=f.host, pool="one")
+        ledger.save(key, f.receipts[key])
+        self.assertEqual(ledger.load(key), f.receipts[key])
+        oid = f.oid
+        ledger.save(key, f.receipts[key])
+        self.assertEqual(f.oid, oid)
+        with self.assertRaisesRegex(ValueError, "differs"):
+            ledger.save(key, dict(f.receipts[key], at="other"))
+    def test_paid_adapter_path_with_test_transports_only(self):
+        f = Fixture()
+        key = f.run()
+        self.assertEqual((f.model_calls, len(f.posts), f.entries[key]["actual"]), (1, 2, 180))
+        self.assertEqual(f.run(), key)
+        self.assertEqual((f.model_calls, len(f.posts)), (1, 2))
+        self.assertTrue(f.receipts[key]["usage"]["response_id"] == "mock-id")
+
+    def test_inactive_public_or_stale_ledger_denies_inference(self):
+        for case in ("inactive", "public", "conflict"):
+            f = Fixture()
+            if case == "inactive":
+                f.config["mode"] = "metadata-only"
+            elif case == "public":
+                f.private = False
+            else:
+                f.conflict = True
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                f.run()
+            self.assertEqual((f.model_calls, f.posts), (0, []))
+
+    def test_timeout_keeps_reservation_and_prevents_duplicate_request(self):
+        f = Fixture()
+        f.timeout = True
+        with self.assertRaises(TimeoutError):
+            f.run()
+        f.timeout = False
+        with self.assertRaisesRegex(ValueError, "unresolved"):
+            f.run()
+        self.assertEqual(f.model_calls, 1)
+        self.assertIsNone(next(iter(f.entries.values()))["actual"])
+        self.assertFalse(f.posts)
+
+    def test_changed_head_or_unexplained_blob_blocks_publication(self):
+        f = Fixture()
+        original_save = f.save
+        def update(key, record):
+            original_save(key, record)
+            f.pr["head"]["sha"] = "f" * 40
+        f.save = update
+        with self.assertRaisesRegex(ValueError, "revision"):
+            f.run()
+        self.assertFalse(f.posts)
+        for change in ("missing patch", "wrong hash", "truncated tree", "missing discussion", "unknown path"):
+            f = Fixture()
+            if change == "missing patch":
+                f.api["pulls/7/files" + f.page][0].pop("patch")
+            elif change == "wrong hash":
+                blob = next(v for k, v in f.api.items() if k.startswith("git/blobs/"))
+                blob["content"] = base64.b64encode(b"bad\n").decode()
+            elif change == "truncated tree":
+                f.api[f"git/trees/{'c' * 40}?recursive=1"]["truncated"] = True
+            elif change == "missing discussion":
+                f.pr["comments"] = 2
+            else:
+                f.config["approved_paths"] = ["readme.md"]
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                f.run()
+            self.assertEqual(f.model_calls, 0)
+
+    def test_diff_evidence_for_no_newline_add_remove_and_missing_hunks(self):
+        snip = "@@ -1 +1 @@\n-one\n+two\n\\ No newline at end of file"
+        self.assertEqual(anchors("one\n", "two", snip), {"LEFT": [1], "RIGHT": [1]})
+        self.assertEqual(anchors("", "a\n", "@@ -0,0 +1 @@\n+a")["RIGHT"], [1])
+        self.assertEqual(anchors("a\n", "", "@@ -1 +0,0 @@\n-a")["LEFT"], [1])
+        with self.assertRaises(ValueError):
+            anchors("one\nold\n", "two\nnew\n", "@@ -1 +1 @@\n-one\n+two")
+
+    def test_shared_gate_contract(self):
+        policy = dict(project_state="running", active_gate="G01", completed_gates=["G00"],
+                      eligible_issues=["MMO-G01-01"], suspended_gate=None, resume_target=None)
+        registry = {"issues": [{"github_issue_number": 23, "id": "MMO-G01-01", "gate": "G01"}]}
+        authorize(policy, registry, issue_number=linked_issue("Closes #23"), paths=["docs/game.md"])
+        with self.assertRaises(ValueError):
+            authorize(policy, registry, issue_number=linked_issue("Closes #24"), paths=["docs/game.md"])
+
+    def test_controller_consumes_exact_owner_resume_evidence(self):
+        f = Fixture()
+        f.repo["owner"] = {"login": review.OWNER}
+        policy = dict(project_state="paused", active_gate=None, completed_gates=["G00"], eligible_issues=[],
+                      suspended_gate="G01", resume_target=None)
+        proposal = dict(policy, project_state="running", active_gate="G01", suspended_gate=None)
+        path = "governance/gates.json"
+        data = json.dumps(proposal).encode()
+        oid = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+        head_tree = f.api[f"git/trees/{'d' * 40}?recursive=1"]
+        head_tree["tree"] = [{"sha": oid, "type": "blob", "mode": "100644", "path": path, "size": len(data)}]
+        f.api[f"git/blobs/{oid}"] = {"encoding": "base64", "content": base64.b64encode(data).decode(),
+                                     "sha": oid, "size": len(data)}
+        owner = {"id": 1, "user": {"login": review.OWNER}, "body": f"Activate G01 {f.base} {f.head}"}
+        f.pr["comments"] = 1
+        f.api["issues/7/comments" + f.page] = [owner]
+        review.verify_gate(f.pr, [path], policy, {"issues": []}, f.api.__getitem__)
+        with self.assertRaises(ValueError):
+            review.verify_gate(f.pr, [path, "Game/main.cpp"], policy, {"issues": []}, f.api.__getitem__)
+        owner["body"] = f"Activate G01 {f.base} {'f' * 40}"
+        with self.assertRaises(ValueError):
+            review.verify_gate(f.pr, [path], policy, {"issues": []}, f.api.__getitem__)

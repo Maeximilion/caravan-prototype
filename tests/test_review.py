@@ -1,0 +1,174 @@
+import copy
+import unittest
+
+from automation import review
+from automation.review_budget import maximum_cost, reserve, settle
+from automation.review_result import checked_result, fingerprint
+
+
+class PreparationTests(unittest.TestCase):
+    def setUp(self):
+        self.repo = {"full_name": review.REPOSITORY, "default_branch": "main"}
+        self.base, self.head = "a" * 40, "b" * 40
+        pr_ref = {"number": 7, "head": {"sha": self.head}, "base": {"sha": self.base}}
+        self.run = {"id": 101, "run_attempt": 1,
+                    "event": "pull_request", "status": "completed", "conclusion": "success",
+                    "workflow_id": 41, "path": review.WORKFLOW, "repository": self.repo,
+                    "head_repository": self.repo, "head_sha": self.head,
+                    "pull_requests": [pr_ref]}
+        self.event = {"action": "completed", "repository": self.repo, "workflow_run": self.run}
+        self.pr = {"number": 7, "state": "open", "draft": False, "body": "Closes #1",
+                   "user": {"login": review.OWNER, "type": "User"}, "changed_files": 1,
+                   "head": {"sha": self.head, "repo": self.repo},
+                   "base": {"sha": self.base, "repo": self.repo, "ref": "main"}}
+        self.responses = {
+            "actions/runs/101": copy.deepcopy(self.run),
+            "actions/workflows/pr-validation.yml": {"id": 41, "path": review.WORKFLOW,
+                                                   "state": "active"},
+            "pulls/7": self.pr, "git/ref/heads/main": {"object": {"sha": self.base}},
+            "pulls/7/files?per_page=100&page=1": [
+                {"status": "renamed", "previous_filename": "old.txt", "filename": "new.txt"}],
+        }
+        self.calls = []
+
+    def prepare(self):
+        return review.prepare_run(self.event, self.base, self.responses.__getitem__,
+                                  lambda pr, paths: self.calls.append(paths))
+
+    def test_reads_only_metadata_and_keeps_review_outstanding(self):
+        self.event["workflow_run"]["artifacts_url"] = "unused"
+        result = self.prepare()
+        self.assertEqual(self.calls, [["new.txt", "old.txt"]])
+        self.assertEqual((result["inference_calls"], result["state"]), (0, "action_required"))
+
+    def test_fails_closed_on_wrong_trigger_or_workflow(self):
+        for field, value in (("event", "issue_comment"), ("conclusion", "skipped"),
+                             ("workflow_id", 9), ("path", ".github/workflows/other.yml"),
+                             ("head_sha", "c" * 40), ("pull_requests", [])):
+            with self.subTest(field=field):
+                run = dict(self.run, **{field: value})
+                with self.assertRaises(ValueError):
+                    review.run_subject(dict(self.event, workflow_run=run),
+                                       self.responses["actions/workflows/pr-validation.yml"])
+
+    def test_stale_or_ineligible_pr_rejected(self):
+        for part in ({"state": "closed"}, {"draft": True},
+                     {"head": dict(self.pr["head"], sha="c" * 40)},
+                     {"user": {"login": "someone", "type": "User"}},
+                     {"base": dict(self.pr["base"], ref="feature")}):
+            with self.subTest(part=part), self.assertRaises(ValueError):
+                review.validate_pr(dict(self.pr, **part), 7, self.base, self.head)
+        self.responses["git/ref/heads/main"]["object"]["sha"] = "c" * 40
+        with self.assertRaisesRegex(ValueError, "default branch changed"):
+            self.prepare()
+
+    def test_api_readback_rejects_replaced_run(self):
+        self.responses["actions/runs/101"]["run_attempt"] += 1
+        with self.assertRaisesRegex(ValueError, "superseded"):
+            self.prepare()
+
+    def test_closed_and_draft_pr_skip_only_after_identity_verification(self):
+        for change in ({"state": "closed"}, {"draft": True}):
+            with self.subTest(change=change):
+                self.responses["pulls/7"] = dict(self.pr, **change)
+                self.assertEqual(self.prepare()["state"], "skipped")
+                self.assertFalse(self.calls)
+                self.responses["pulls/7"]["user"] = {"login": "other", "type": "User"}
+                with self.assertRaises(ValueError):
+                    self.prepare()
+
+    def test_path_pagination_and_caps(self):
+        first = [{"filename": str(i), "status": "added"} for i in range(100)]
+        pages = [first, [{"filename": "100", "status": "added"}]]
+        self.assertEqual(len(review.changed_paths(7, 101, lambda _: pages.pop(0))), 101)
+        with self.assertRaises(ValueError):
+            review.changed_paths(7, 101, lambda _: [])
+        with self.assertRaises(ValueError):
+            review.changed_paths(7, 3001, lambda _: self.fail("unexpected fetch"))
+        with self.assertRaises(ValueError):
+            review.changed_paths(7, 2, lambda _: [first[0], first[0]])
+
+    def test_rejects_policy_escalation_or_denied_gate(self):
+        policy = review.read_policy("review-policy.json")
+        self.assertIn("awaits", review.inspect_policy(policy))
+        with self.assertRaises(ValueError):
+            review.inspect_policy(dict(policy, mode="live"))
+        def denied(pr, paths):
+            raise ValueError("gate denied")
+        with self.assertRaisesRegex(ValueError, "gate denied"):
+            review.prepare_run(self.event, self.base, self.responses.__getitem__, denied)
+
+
+class BudgetTests(unittest.TestCase):
+    def setUp(self):
+        self.pr1, self.pr2 = "a" * 64, "b" * 64
+
+    def reserve(self, entries, key, amount, month="2026-12", expected=None):
+        return reserve(entries, key, expected_digest=review.digest(entries) if expected is None else expected,
+                       month=month, maximum=amount, price_version="fixture", cap_usd=50)
+
+    def test_price_rounds_up_and_refuses_unknown_bounds(self):
+        self.assertEqual(maximum_cost(101, 2, 2_000_000, 10_000_000), 222)
+        self.assertEqual(maximum_cost(1, 1, 1, 1), 1)
+        for value in (None, -1, 0, True, 1.5):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                maximum_cost(value, 1, 1, 1)
+
+    def test_exact_limit_duplicate_conflict_and_timeout(self):
+        empty = {}
+        booked = self.reserve(empty, self.pr1, 50_000_000)
+        self.assertIs(booked, self.reserve(booked, self.pr1, 50_000_000))
+        with self.assertRaisesRegex(ValueError, "ledger revision"):
+            self.reserve(booked, self.pr2, 1, expected=review.digest(empty))
+        with self.assertRaisesRegex(ValueError, "exhausted"):
+            self.reserve(booked, self.pr2, 1)
+        with self.assertRaisesRegex(ValueError, "unsettled"):
+            self.reserve(booked, self.pr2, 1, month="2027-01")
+        self.assertIsNone(booked[self.pr1]["actual"])
+
+    def test_settlement_and_rollover(self):
+        held = self.reserve({}, self.pr1, 50_000_000)
+        def bill(entries, amount, month="2026-12"):
+            return settle(entries, self.pr1, expected_digest=review.digest(entries),
+                          provider_month=month, actual=amount)
+        with self.assertRaises(ValueError):
+            bill(held, 100, month="2027-01")
+        with self.assertRaises(ValueError):
+            bill(held, 50_000_001)
+        settled = bill(held, 40_000_000)
+        self.assertIs(settled, bill(settled, 40_000_000))
+        with self.assertRaises(ValueError):
+            bill(settled, 39_999_999)
+        self.reserve(settled, self.pr2, 10_000_000)
+        self.reserve(settled, self.pr2, 50_000_000, "2027-01")
+
+
+class ResultTests(unittest.TestCase):
+    def setUp(self):
+        self.anchors = {"readme.md": {"RIGHT": [4], "LEFT": [2]}}
+        self.payload = dict(schema_version=1, complete=True, summary="Mock.",
+                            coverage=["readme.md"], findings=[], limitations=[])
+        self.finding = dict(severity="P1", title="Example", path="readme.md", side="RIGHT",
+                            line=4, scenario="Fixture", impact="Fixture", expected_behavior="Fixture")
+
+    def test_valid_fixture_never_means_real_review(self):
+        self.assertEqual(checked_result(self.payload, self.anchors), "mock_clean")
+        self.payload["findings"] = [self.finding] * 5
+        self.assertEqual(checked_result(self.payload, self.anchors), "findings_require_triage")
+
+    def test_incomplete_coverage_or_invalid_location(self):
+        for changed in ({"complete": False}, {"limitations": ["missing context"]},
+                        {"coverage": []}, {"coverage": ["readme.md"] * 2},
+                        {"findings": [dict(self.finding, line=5)]},
+                        {"findings": [dict(self.finding, side="LEFT")]},
+                        {"findings": [dict(self.finding, severity="P2")] * 4}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                checked_result(dict(self.payload, **changed), self.anchors)
+
+    def test_fingerprint_binds_complete_context(self):
+        parts = dict(repository=review.REPOSITORY, number=3, base="a" * 40, head="b" * 40,
+                     policy="a" * 64, prompt="b" * 64, manifest="c" * 64, model="fixture")
+        original = fingerprint(**parts)
+        self.assertEqual(original, fingerprint(**copy.deepcopy(parts)))
+        for key in ("base", "head", "policy", "prompt", "manifest", "model"):
+            self.assertNotEqual(original, fingerprint(**dict(parts, **{key: "d" * len(parts[key])})))

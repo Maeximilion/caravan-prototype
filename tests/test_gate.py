@@ -28,12 +28,15 @@ class GateTests(unittest.TestCase):
                 self.check(8, [path])
 
     def test_paused_resume_is_narrow(self):
-        self.policy.update(project_state="paused", active_gate=None, suspended_gate="G00", eligible_issues=[])
+        self.policy.update(project_state="paused", active_gate=None, suspended_gate="G01", eligible_issues=[])
         self.check(None, ["governance/gates.json"], True)
         with self.assertRaises(ValueError):
             self.check(None, ["governance/gates.json", "Source/game.cpp"], True)
         with self.assertRaises(ValueError):
             self.check(None, ["governance/gates.json"])
+        validate({**self.policy, "project_state": "running", "active_gate": "G01", "suspended_gate": None})
+        with self.assertRaises(ValueError):
+            validate({**self.policy, "suspended_gate": "G02"})
 
     def test_terminal(self):
         self.policy.update(project_state="completed", active_gate=None, eligible_issues=[])

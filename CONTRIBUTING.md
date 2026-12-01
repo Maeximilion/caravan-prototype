@@ -21,8 +21,8 @@ Commit the intended files and run the local checks. Push the topic branch with `
 
 With Python 3.11 or newer and Git, run `python -m unittest discover -s tests -p "test_*.py"`. To enable the staged-file check on each clone use `git config --local core.hooksPath .githooks`. Record the command, revision and outcome for each relevant check.
 
-Only commit work with a documented origin and distribution rights. Use original names, code, art, models, audio and animations or components with a documented license. Record third-party origin, author, version, license, permitted distribution, attribution and evidence before import. Test data must be synthetic. Report security issues through the repository's private vulnerability reporting channel when enabled.
+Use the [repository layout](README.md#repository-layout) for new files. Follow the [source approval and attribution procedure](docs/provenance/README.md) before importing assets or dependencies. Commit only synthetic test data. Keep local planning attachments, tester information, account exports and confidential license evidence outside the checkout. The root `private/` directory is also reserved for untracked local working files. Report security issues through the repository's private vulnerability reporting channel when enabled.
 
 ## Gate decisions
 
-The owner can approve scope and evidence in a reviewed change. An issue closure, milestone date or passing status alone does not accept a gate. The setup exception covers GitHub and repository infrastructure. Product acceptance of G00, access to a reference PC and the later engine choice are tracked independently. See [the game brief](docs/game.md) and [the gate state](governance/gates.json).
+The owner can approve scope and evidence in a reviewed change. An issue closure, milestone date or passing status alone does not accept a gate. The setup exception covers GitHub and repository infrastructure. Product acceptance of G00, access to a reference PC and validation of the chosen Unreal Engine 5 build are tracked independently. See [the game brief](docs/game.md) and [the gate state](governance/gates.json).

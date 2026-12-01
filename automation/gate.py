@@ -30,12 +30,13 @@ def validate(policy):
     if completed != list(GATES[:len(completed)]):
         raise ValueError("Completed gates must form an ordered prefix.")
     next_gate = GATES[len(completed)] if len(completed) < len(GATES) else None
-    bootstrap = policy.get("bootstrap_exception") and not completed and active == "G01"
+    bootstrap = bool(policy.get("bootstrap_exception")) and not completed
+    expected = "G01" if bootstrap else next_gate
     if state == "running":
-        if active is None or (active != next_gate and not bootstrap) or suspended or target:
+        if active is None or active != expected or suspended or target:
             raise ValueError("Invalid running gate.")
     elif state == "paused":
-        if active is not None or not next_gate or (suspended, target) not in ((next_gate, None), (None, next_gate)):
+        if active is not None or not expected or (suspended, target) not in ((expected, None), (None, expected)):
             raise ValueError("Invalid pause or resume target.")
     elif state == "completed":
         if active or suspended or target or policy.get("eligible_issues"):

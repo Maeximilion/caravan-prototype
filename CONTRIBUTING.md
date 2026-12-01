@@ -13,6 +13,8 @@ git pull --ff-only origin main
 git switch -c dev-codex/short-topic
 ```
 
+For later sessions, `python automation/sync_main.py` fetches from origin, locates the checkout of main and fast-forwards it. It reports uncommitted changes or unpublished main commits so that they can be handled explicitly. On this project's canonical Windows clone the same command is available as `git sync-main`.
+
 Commit the intended files and run the local checks. Push the topic branch with `git push -u origin HEAD` and open a pull request targeting main. Include exactly one line `Closes #123` with the actual registered issue number. The maintainer verifies the current revision, reviews open findings and performs the final merge. After merge, repeat the fetch and fast-forward from the canonical checkout. Preserve any diverged or dirty local branch for reconciliation.
 
 ## Local checks

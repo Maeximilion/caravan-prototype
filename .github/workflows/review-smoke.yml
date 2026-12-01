@@ -1,0 +1,82 @@
+name: Owner review smoke
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: owner-review-${{ inputs.pr }}
+  cancel-in-progress: false
+
+env:
+  PR_NUMBER: ${{ inputs.pr }}
+
+jobs:
+  policy:
+    if: >-
+      github.repository == 'Maeximilion/caravan-prototype' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'Maeximilion' && github.triggering_actor == 'Maeximilion'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      enabled: ${{ steps.policy.outputs.enabled }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: policy
+        run: python3 -m automation.review_smoke enabled
+
+  smoke:
+    needs: policy
+    if: needs.policy.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: review-api
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the exact review subject
+        env:
+          METADATA_TOKEN: ${{ github.token }}
+        run: python3 -m automation.review_smoke prepare
+      - name: Verify independent publisher identity
+        env:
+          PUBLISHER_TOKEN: ${{ secrets.REVIEW_PUBLISHER_TOKEN }}
+        run: python3 -m automation.review_smoke identity
+      - name: Reserve the maximum in the approved private pool
+        env:
+          LEDGER_TOKEN: ${{ secrets.REVIEW_LEDGER_TOKEN }}
+        run: python3 -m automation.review_smoke reserve
+      - name: Revalidate the complete review subject
+        env:
+          METADATA_TOKEN: ${{ github.token }}
+        run: python3 -m automation.review_smoke refresh
+      - name: Request at most one reserved review
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python3 -m automation.review_smoke infer
+      - name: Save and settle the verified receipt
+        env:
+          LEDGER_TOKEN: ${{ secrets.REVIEW_LEDGER_TOKEN }}
+        run: python3 -m automation.review_smoke settle
+      - name: Publish the current COMMENT review
+        env:
+          METADATA_TOKEN: ${{ github.token }}
+          PUBLISHER_TOKEN: ${{ secrets.REVIEW_PUBLISHER_TOKEN }}
+        run: python3 -m automation.review_smoke publish

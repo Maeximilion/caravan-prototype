@@ -1,0 +1,11 @@
+name: Bug report
+description: Report a reproducible problem with the prototype or repository tools.
+title: "[Bug] "
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps and expected outcome
+      description: Include the revision, environment, actual outcome and a minimal reproduction with synthetic data.
+    validations:
+      required: true

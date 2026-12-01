@@ -1,0 +1,2 @@
+#!/bin/sh
+exec python automation/source_check.py

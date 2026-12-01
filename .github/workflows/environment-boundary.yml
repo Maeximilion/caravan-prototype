@@ -1,0 +1,20 @@
+name: Environment boundary verification
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, reopened, synchronize]
+  push:
+    tags: [main]
+permissions: {}
+jobs:
+  sentinel:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dev-codex/environment-boundary-check')
+    name: environment-sentinel
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    environment: review-api
+    steps:
+      - name: Verify the disposable marker is available
+        env:
+          SENTINEL: ${{ secrets.REVIEW_BOUNDARY_SENTINEL }}
+        run: test -n "$SENTINEL"

@@ -17,7 +17,7 @@ from automation.review_attempt import (
     standing_eligible, validate_config,
 )
 from automation.review_transport import (
-    IDENTITY_QUERY, github_transport, json_request, messages_transport, validate_workspace_id,
+    IDENTITY_QUERY, github_transport, json_request, messages_transport, validate_workspace_id, verify_model_access,
 )
 
 
@@ -171,10 +171,12 @@ def execute(stage, *, files, config, clock, current=None, ledger=None, provider_
         record = ledger.approval()
         if automatic and record.get("scope") != "eligible-prs":
             return False
-        validate_approval(record, packet, config, clock())
+        workspace_id = validate_approval(record, packet, config, clock())
         if record.get("scope") == "eligible-prs":
             _, _, entries = ledger.snapshot()
-            return standing_eligible(entries, packet, digest(record))
+            if not standing_eligible(entries, packet, digest(record)):
+                return False
+        files.put("provider-scope", {"workspace_id": workspace_id, "identifier": identifier})
         return True
     if stage == "identity":
         response = publisher("POST", "graphql", IDENTITY_QUERY)
@@ -289,6 +291,17 @@ def main(args):
     require(re.fullmatch(r"\d+-\d+", run), "invalid execution identity")
     files = StageFiles(Path(os.environ["RUNNER_TEMP"]) / ("caravan-review-" + run))
     services = {}
+    if stage == "provider-access":
+        scope = files.get("provider-scope")
+        require(scope["identifier"] == files.get("packet")["identifier"], "provider scope changed")
+        if scope["workspace_id"] is not None:
+            require(digest(scope["workspace_id"]) == config.get("anthropic_workspace_digest"), "workspace mismatch")
+        verify_model_access(os.environ.get("ANTHROPIC_API_KEY"), scope["workspace_id"], config["approved_model"])
+        files.put("provider-ready", scope["identifier"])
+        print("Approved provider model verified without inference.")
+        return
+    if stage == "reserve":
+        require(files.get("provider-ready") == files.get("packet")["identifier"], "provider access check required")
     if metadata_stage:
         def current():
             return snapshot(config, lambda: subject_from_github(number, base, read, config, wakeup=wakeup), read)
@@ -325,5 +338,11 @@ def main(args):
 if __name__ == "__main__":
     try:
         main(sys.argv[1:])
-    except Exception:
+    except Exception as error:
+        if sys.argv[1:] == ["provider-access"]:
+            reason = str(error)
+            if reason not in ("provider credential unavailable or invalid", "approved model unavailable") and not re.fullmatch(
+                    r"remote service returned HTTP [1-5][0-9]{2}", reason):
+                reason = "check the protected workspace, model and provider connectivity"
+            sys.exit(f"Provider access check failed before reservation: {reason}. No inference.")
         sys.exit("Review stage stopped. Verify the trusted evidence and reservation; no automatic retry.")

@@ -91,7 +91,7 @@ class OwnerSmokeTests(unittest.TestCase):
         self.ledger_stage("record-pilot")
         self.ledger_stage("record-pilot")
         self.assertTrue(self.f.entries[original["identifier"]]["published"])
-        with patch.object(self.files, "get", return_value=fresh_head):
+        with patch.object(self.files, "get", return_value=fresh_head), patch.object(self.files, "put"):
             self.assertTrue(self.ledger_stage("authorize"))
         with patch.object(self.files, "get", return_value={**original, "identifier": "f" * 64}):
             self.assertFalse(self.ledger_stage("authorize"))

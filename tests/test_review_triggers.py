@@ -7,10 +7,23 @@ from unittest.mock import patch
 
 from automation import review
 from automation.review_smoke import automatic_metadata, dispatch_identity, main, subject_from_github
+from automation.review_transport import verify_model_access
 from test_review_attempt import Fixture
 
 
 class WorkflowRunTests(unittest.TestCase):
+    def test_model_check_accepts_only_the_pinned_model_and_never_requests_inference(self):
+        def metadata(host, method, path, headers, body):
+            self.assertEqual((host, method, path, body), ("api.anthropic.com", "GET", "/v1/models/test-model", None))
+            self.assertEqual(headers["anthropic-workspace-id"], "wrkspc_Test")
+            return {"type": "model", "id": "test-model"}
+        verify_model_access("synthetic-key", "wrkspc_Test", "test-model", send=metadata)
+        for key in ("", None, "  "):
+            with self.assertRaisesRegex(ValueError, "credential"):
+                verify_model_access(key, None, "test-model", send=lambda *args: self.fail("unexpected API call"))
+        with self.assertRaisesRegex(ValueError, "unavailable"):
+            verify_model_access("synthetic-key", None, "test-model", send=lambda *args: {"type": "model", "id": "other"})
+
     def setUp(self):
         self.f = f = Fixture()
         f.repo["default_branch"] = "main"

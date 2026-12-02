@@ -65,12 +65,26 @@ def validate_workspace_id(workspace_id):
             "invalid Anthropic workspace identifier")
 
 
-def messages_transport(key, *, workspace_id=None, send=json_request):
-    require(isinstance(key, str) and key, "inference credential required")
+def provider_headers(key, workspace_id):
+    require(isinstance(key, str) and key and key.isascii() and key.isprintable()
+            and key.strip() == key, "provider credential unavailable or invalid")
     fixed_headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     if workspace_id is not None:
         validate_workspace_id(workspace_id)
         fixed_headers["anthropic-workspace-id"] = workspace_id
+    return fixed_headers
+
+
+def verify_model_access(key, workspace_id, model, *, send=json_request):
+    headers = provider_headers(key, workspace_id)
+    require(isinstance(model, str) and re.fullmatch(r"[a-z0-9-]+", model), "invalid model identifier")
+    response = send("api.anthropic.com", "GET", "/v1/models/" + model,
+                    {**headers, "anthropic-version": "2026-10-21"}, None)
+    require(response.get("type") == "model" and response.get("id") == model, "approved model unavailable")
+
+
+def messages_transport(key, *, workspace_id=None, send=json_request):
+    fixed_headers = provider_headers(key, workspace_id)
 
     def post(path, headers, body):
         require(path == "/v1/messages" and headers == {"anthropic-version": "2026-10-21"}

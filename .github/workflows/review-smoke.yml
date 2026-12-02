@@ -81,6 +81,11 @@ jobs:
           LEDGER_TOKEN: ${{ secrets.REVIEW_LEDGER_TOKEN }}
           REVIEW_LEDGER_HOST: ${{ secrets.REVIEW_LEDGER_HOST }}
         run: python3 -m automation.review_smoke authorize
+      - name: Verify provider key and model access before reserving
+        if: steps.authorization.outputs.proceed == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python3 -m automation.review_smoke provider-access
       - name: Mint a repository-scoped publisher token
         if: steps.authorization.outputs.proceed == 'true'
         id: publisher

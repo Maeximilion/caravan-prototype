@@ -10,7 +10,7 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REPOSITORY = "Maeximilion/caravan-prototype"
+REPOSITORY = "Maeximilion/roads-of-jade"
 OWNER = REPOSITORY.split("/")[0]
 WORKFLOW = ".github/workflows/pr-validation.yml"
 SHA = re.compile(r"[0-9a-f]{40}")

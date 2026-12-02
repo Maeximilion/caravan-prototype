@@ -5,7 +5,7 @@ from automation import project_sync as sync
 
 
 class ProjectSyncTests(unittest.TestCase):
-    repo = "Maeximilion/caravan-prototype"
+    repo = "Maeximilion/roads-of-jade"
 
     def setUp(self):
         self.row = {"gate": "G01", "id": "MMO-G01-01", "github_node_id": "issue1",

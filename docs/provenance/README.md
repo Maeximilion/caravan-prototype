@@ -20,7 +20,7 @@ This fictional entry shows the minimum information for a project original. The p
 | Field | Example |
 |---|---|
 | Asset and credit | Wooden cargo case, Example Artist |
-| Editable source and export | `art-source/props/cargo-case.blend`, `game/Content/Caravan/Props/SM_CargoCase.uasset` |
+| Editable source and export | `art-source/props/cargo-case.blend`, `game/Content/RoadsOfJade/Props/SM_CargoCase.uasset` |
 | Method and inputs | Modeled from primitives, materials created for the example, no external inputs. |
 | Distribution decision | Internal prototype review only. Public source and release distribution pending owner approval. |
 

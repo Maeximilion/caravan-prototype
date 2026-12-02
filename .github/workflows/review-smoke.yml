@@ -20,7 +20,7 @@ env:
 jobs:
   policy:
     if: >-
-      github.repository == 'Maeximilion/caravan-prototype' &&
+      github.repository == 'Maeximilion/roads-of-jade' &&
       github.ref == 'refs/heads/main' &&
       github.actor == 'Maeximilion' && github.triggering_actor == 'Maeximilion'
     runs-on: ubuntu-latest

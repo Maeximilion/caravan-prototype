@@ -25,4 +25,4 @@ Use the [repository layout](README.md#repository-layout) for new files. Follow t
 
 ## Gate decisions
 
-The owner can approve scope and evidence in a reviewed change. An issue closure, milestone date or passing status alone does not accept a gate. The owner accepted G00 on 2 December 2026 and deferred the weaker PC decision to release. G01 remains active for repository infrastructure. The later G02 decision covers validation of the chosen Unreal Engine 5 build. [Owner decision](https://github.com/Maeximilion/caravan-prototype/issues/7). See [the game brief](docs/game.md) and [the gate state](governance/gates.json).
+The owner can approve scope and evidence in a reviewed change. An issue closure, milestone date or passing status alone does not accept a gate. The owner accepted G00 on 2 December 2026 and deferred the weaker PC decision to release. G01 remains active for repository infrastructure. The later G02 decision covers validation of the chosen Unreal Engine 5 build. [Owner decision](https://github.com/Maeximilion/roads-of-jade/issues/7). See [the game brief](docs/game.md) and [the gate state](governance/gates.json).

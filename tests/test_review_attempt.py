@@ -6,7 +6,7 @@ import json
 import unittest
 
 from automation import review
-from automation.gate import authorize, linked_issue
+from automation.gate import GATES, authorize, linked_issue
 from automation.review_adapters import PrivateLedger
 from automation.review_attempt import run_attempt
 from automation.review_collect import anchors
@@ -230,9 +230,11 @@ class ReviewAttemptTests(unittest.TestCase):
     def test_controller_consumes_exact_owner_resume_evidence(self):
         f = Fixture()
         f.repo["owner"] = {"login": review.OWNER}
-        policy = dict(project_state="paused", active_gate=None, completed_gates=["G00"], eligible_issues=[],
-                      suspended_gate="G01", resume_target=None)
-        proposal = dict(policy, project_state="running", active_gate="G01", suspended_gate=None)
+        policy = dict(project_state="paused", active_gate=None, completed_gates=list(GATES[:9]), eligible_issues=[],
+                      suspended_gate=None, resume_target="G09")
+        proposal = dict(policy, project_state="running", active_gate="G09",
+                        resume_target=None, eligible_issues=["MMO-G09-01"])
+        registry = {"issues": [{"github_issue_number": 64, "id": "MMO-G09-01", "gate": "G09"}]}
         path = "governance/gates.json"
         data = json.dumps(proposal).encode()
         oid = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
@@ -240,12 +242,12 @@ class ReviewAttemptTests(unittest.TestCase):
         head_tree["tree"] = [{"sha": oid, "type": "blob", "mode": "100644", "path": path, "size": len(data)}]
         f.api[f"git/blobs/{oid}"] = {"encoding": "base64", "content": base64.b64encode(data).decode(),
                                      "sha": oid, "size": len(data)}
-        owner = {"id": 1, "user": {"login": review.OWNER}, "body": f"Activate G01 {f.base} {f.head}"}
+        owner = {"id": 1, "user": {"login": review.OWNER}, "body": f"Activate G09 {f.base} {f.head}"}
         f.pr["comments"] = 1
         f.api["issues/7/comments" + f.page] = [owner]
-        review.verify_gate(f.pr, [path], policy, {"issues": []}, f.api.__getitem__)
+        review.verify_gate(f.pr, [path], policy, registry, f.api.__getitem__)
         with self.assertRaises(ValueError):
-            review.verify_gate(f.pr, [path, "Game/main.cpp"], policy, {"issues": []}, f.api.__getitem__)
-        owner["body"] = f"Activate G01 {f.base} {'f' * 40}"
+            review.verify_gate(f.pr, [path, "Game/main.cpp"], policy, registry, f.api.__getitem__)
+        owner["body"] = f"Activate G09 {f.base} {'f' * 40}"
         with self.assertRaises(ValueError):
-            review.verify_gate(f.pr, [path], policy, {"issues": []}, f.api.__getitem__)
+            review.verify_gate(f.pr, [path], policy, registry, f.api.__getitem__)

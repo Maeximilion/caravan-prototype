@@ -148,19 +148,20 @@ def inspect_policy(policy):
 
 
 def verify_gate(pr, paths, policy, registry, fetch):
-    from automation.gate import authorize, linked_issue, owner_resume_authorized, validate
+    from automation.gate import check_change, parse_json
     from automation.review_collect import pages, read_text, tree
 
-    if policy["project_state"] != "paused":
-        return authorize(policy, registry, issue_number=linked_issue(pr["body"] or ""), paths=paths)
-    target = "governance/gates.json"
-    require(target in paths, "paused change does not propose a policy transition")
-    head_tree = tree(fetch, pr["head"]["sha"])
-    proposal = json.loads(read_text(fetch, head_tree[target], 128_000))
-    validate(proposal)
-    comments = pages(fetch, f"issues/{pr['number']}/comments", key="id", expected=pr["comments"])
-    decision = owner_resume_authorized(pr, policy, proposal, comments)
-    return authorize(policy, registry, issue_number=None, paths=paths, owner_resume=decision)
+    head_tree = None
+    def read_candidate(path):
+        nonlocal head_tree
+        if head_tree is None:
+            head_tree = tree(fetch, pr["head"]["sha"])
+        return parse_json(read_text(fetch, head_tree[path], 128_000))
+
+    def comments():
+        return pages(fetch, f"issues/{pr['number']}/comments", key="id", expected=pr["comments"])
+
+    return check_change(pr, paths, policy, registry, read_candidate, comments)
 
 
 def main(argv):

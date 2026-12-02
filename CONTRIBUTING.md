@@ -19,6 +19,8 @@ Commit the intended files and run the local checks. Push the topic branch with `
 
 The owner authorizes Codex to merge ready PRs on the owner's behalf when the required checks pass and review findings are resolved. Merge the lowest dependency first. After each merge, fetch and fast-forward the canonical main. Retarget the next PR to main, update its branch with the merged prerequisite, and verify the required checks for that head and base. Use the reviewed head SHA when merging. Resolve conflicts and repeat affected reviews and checks before proceeding. Preserve any diverged or dirty local branch for reconciliation.
 
+For coordinated work, read the eligible issue IDs from `governance/gates.json` and their prerequisites from `governance/issues.json`. Give each worker an issue, a base revision, a defined write scope and a verifiable result. Keep dependent decisions with the coordinator. Report a changed interface or blocked dependency to affected workers before integrating their branches. Use a fresh code reviewer and verify the current-head checks before merging. The issue board reflects progress across these assignments.
+
 ## Local checks
 
 With Python 3.11 or newer and Git, run `python -m unittest discover -s tests -p "test_*.py"`. To enable the staged-file check on each clone use `git config --local core.hooksPath .githooks`. Record the command, revision and outcome for each relevant check.

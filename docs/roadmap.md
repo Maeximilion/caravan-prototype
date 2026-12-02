@@ -1,6 +1,6 @@
 # Development sequence
 
-The owner accepted G00 on 2 December 2026. G01 covers the public repository and its tooling. The initial progression target is level 80. The Jade Gate hub near Dunhuang is a future expansion with its own scope and schedule. [G00 decision](https://github.com/Maeximilion/roads-of-jade/issues/7) The game brief keeps jobs, exploration and PvE on the same world map. Four to eight invited participants form the first test cohort. Public player capacity will be chosen from load measurements and available operating budget.
+The owner accepted G00 on 2 December 2026. G01 covers the public repository and its tooling. China has regular progression through level 60, followed by slower overlevels. Later regional updates extend regular progression. [Progression rules](game.md#china-progression-and-the-jade-gate) The Jade Gate hub near Dunhuang is a future expansion with its own scope and schedule. [G00 decision](https://github.com/Maeximilion/roads-of-jade/issues/7) The game brief keeps jobs, exploration and PvE on the same world map. Four to eight invited participants form the first test cohort. Public player capacity will be chosen from load measurements and available operating budget.
 
 | Gate | Deliverable before the next decision | Original hours |
 |---|---|---:|

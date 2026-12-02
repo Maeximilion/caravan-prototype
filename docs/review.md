@@ -46,6 +46,14 @@ The approved private host must already have an `automation-state` branch, restri
 - The exact evidence digests for `bounded_account_evidence`, `isolation_evidence` and `absolute_input_bound_evidence` must match the three SHA-256 values in the reviewed policy. Keep the underlying evidence private. The record attests to the human checks. Its existence alone cannot verify a provider's billing behavior.
 - Protected environment credentials are `REVIEW_LEDGER_TOKEN` for the one private host, `REVIEW_PUBLISHER_TOKEN` for the independent COMMENT identity and `ANTHROPIC_API_KEY` for the inference step. Their live scope and identity need verification. A timeout or interrupted receipt write can leave a full reservation pending for owner reconciliation. Another dispatch cannot spend for the same unresolved fingerprint.
 
+## Optional Anthropic workspace pin
+
+An organization-scoped Developer API key requires the `anthropic-workspace-id` request header. A key scoped to one workspace can omit it or send its own workspace ID. [Anthropic Developer API keys](https://platform.claude.com/docs/en/manage-claude/api-keys#select-a-workspace)
+
+For an explicitly approved pin, provide the workspace ID as `anthropic_workspace_id` in the private `review-approval.json`. Set `anthropic_workspace_digest` in the trusted review policy to `automation.review.digest(workspace_id)`, the SHA-256 of the JSON string including its quotes. Include the pin when calculating the approval's `config_digest`. Keep the raw ID in the private approval. Omit both workspace fields to use the scope of a workspace-scoped key.
+
+The smoke controller checks the private ID against the trusted digest before reserving and checks it again before inference. Changing the pin changes the review fingerprint and requires a fresh approval. The inference transport supplies the header from the validated ID. An approval mismatch or an extra request header stops the attempt before sending. The live checks still need to verify the credential, workspace access and the effective spend limit.
+
 ## Shared budget
 
 The monthly ceiling is **USD 50 across all consumers**. The offline ledger transitions use integer microdollars, round request bounds upward, reserve before dispatch, hold unknown usage, detect stale snapshots and settle an authenticated final amount at most once. Unresolved old-month reservations block rollover. A duplicate request returns the same state and grants no dispatch. The caller must commit a new reservation atomically against the old Git object SHA before making its single request. A process-local digest check alone cannot coordinate concurrent writers.

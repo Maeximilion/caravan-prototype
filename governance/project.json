@@ -79,6 +79,12 @@
         "date": "2026-12-02",
         "reference": "https://github.com/Maeximilion/roads-of-jade/pull/88"
       }
+    },
+    "MMO-G01-03": {
+      "started": {
+        "date": "2026-12-02",
+        "reference": "https://github.com/Maeximilion/roads-of-jade/actions/runs/46847673374"
+      }
     }
   }
 }

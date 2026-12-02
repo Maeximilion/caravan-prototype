@@ -6,7 +6,7 @@
       "gate": "G00",
       "github_issue_number": 1,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUmoFA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/1",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/1",
       "title": "[MMO-G00-01] Define prototype goals and capacity",
       "plan_kind": "Decision",
       "dependencies": [],
@@ -26,7 +26,7 @@
       "gate": "G00",
       "github_issue_number": 2,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUmqbQ",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/2",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/2",
       "title": "[MMO-G00-02] Establish rights and provenance register",
       "plan_kind": "Decision",
       "dependencies": [
@@ -48,7 +48,7 @@
       "gate": "G00",
       "github_issue_number": 3,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUms0A",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/3",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/3",
       "title": "[MMO-G00-03] Decide gameplay pillars and scope",
       "plan_kind": "Decision",
       "dependencies": [
@@ -70,7 +70,7 @@
       "gate": "G00",
       "github_issue_number": 4,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUmvrw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/4",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/4",
       "title": "[MMO-G00-04] Define acceptance evidence strategy",
       "plan_kind": "Decision",
       "dependencies": [
@@ -92,7 +92,7 @@
       "gate": "G00",
       "github_issue_number": 5,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUmyRQ",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/5",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/5",
       "title": "[MMO-G00-05] Track open decisions and risks",
       "plan_kind": "Decision",
       "dependencies": [
@@ -114,7 +114,7 @@
       "gate": "G00",
       "github_issue_number": 6,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUm01Q",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/6",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/6",
       "title": "[MMO-G00-06] Prepare scope and effort approval",
       "plan_kind": "Decision",
       "dependencies": [
@@ -136,7 +136,7 @@
       "gate": "G00",
       "github_issue_number": 7,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUm3nw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/7",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/7",
       "title": "[MMO-G00-07] Accept gate G00 evidence and exit",
       "plan_kind": "Gate exit",
       "dependencies": [
@@ -163,7 +163,7 @@
       "gate": "G01",
       "github_issue_number": 8,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUm6lA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/8",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/8",
       "title": "[MMO-G01-01] Define repository structure and provenance",
       "plan_kind": "Work package",
       "dependencies": [],
@@ -182,7 +182,7 @@
       "gate": "G01",
       "github_issue_number": 9,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUm8xg",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/9",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/9",
       "title": "[MMO-G01-02] Enforce a single active gate",
       "plan_kind": "Work package",
       "dependencies": [
@@ -204,7 +204,7 @@
       "gate": "G01",
       "github_issue_number": 10,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUm_Lg",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/10",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/10",
       "title": "[MMO-G01-03] Specify issues milestones and derived board",
       "plan_kind": "Work package",
       "dependencies": [
@@ -226,7 +226,7 @@
       "gate": "G01",
       "github_issue_number": 11,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUnCRw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/11",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/11",
       "title": "[MMO-G01-04] Enforce gate branches and current-head reviews",
       "plan_kind": "Decision",
       "dependencies": [
@@ -248,7 +248,7 @@
       "gate": "G01",
       "github_issue_number": 12,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUnEqw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/12",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/12",
       "title": "[MMO-G01-05] Verify local Windows toolchain",
       "plan_kind": "Work package",
       "dependencies": [
@@ -270,7 +270,7 @@
       "gate": "G01",
       "github_issue_number": 13,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUnG8Q",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/13",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/13",
       "title": "[MMO-G01-06] Secure Claude API review and monthly budget",
       "plan_kind": "Decision",
       "dependencies": [
@@ -292,7 +292,7 @@
       "gate": "G01",
       "github_issue_number": 14,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUnJtw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/14",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/14",
       "title": "[MMO-G01-07] Accept gate G01 evidence and exit",
       "plan_kind": "Gate exit",
       "dependencies": [
@@ -320,7 +320,7 @@
       "gate": "G02",
       "github_issue_number": 15,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUnMiA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/15",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/15",
       "title": "[MMO-G02-01] Run engine and networking risk spike",
       "plan_kind": "Decision",
       "dependencies": [
@@ -342,7 +342,7 @@
       "gate": "G02",
       "github_issue_number": 16,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUnOug",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/16",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/16",
       "title": "[MMO-G02-02] Prove server authority and command validation",
       "plan_kind": "Work package",
       "dependencies": [
@@ -365,7 +365,7 @@
       "gate": "G02",
       "github_issue_number": 17,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUnRUA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/17",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/17",
       "title": "[MMO-G02-03] Measure connections latency and recovery",
       "plan_kind": "Work package",
       "dependencies": [
@@ -388,7 +388,7 @@
       "gate": "G02",
       "github_issue_number": 18,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUnUAQ",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/18",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/18",
       "title": "[MMO-G02-04] Benchmark hardware and reference scenes",
       "plan_kind": "Decision",
       "dependencies": [
@@ -411,7 +411,7 @@
       "gate": "G02",
       "github_issue_number": 19,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUnWVA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/19",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/19",
       "title": "[MMO-G02-05] Separate origin and job data",
       "plan_kind": "Work package",
       "dependencies": [
@@ -434,7 +434,7 @@
       "gate": "G02",
       "github_issue_number": 20,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUnZPQ",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/20",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/20",
       "title": "[MMO-G02-06] Prove free local server operation",
       "plan_kind": "Work package",
       "dependencies": [
@@ -457,7 +457,7 @@
       "gate": "G02",
       "github_issue_number": 21,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUnb6A",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/21",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/21",
       "title": "[MMO-G02-07] Accept gate G02 evidence and exit",
       "plan_kind": "Gate exit",
       "dependencies": [
@@ -485,7 +485,7 @@
       "gate": "G03",
       "github_issue_number": 22,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUniHA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/22",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/22",
       "title": "[MMO-G03-01] Implement target combat and complete base kit",
       "plan_kind": "Work package",
       "dependencies": [
@@ -507,7 +507,7 @@
       "gate": "G03",
       "github_issue_number": 23,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUnkgQ",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/23",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/23",
       "title": "[MMO-G03-02] Implement China combat identity",
       "plan_kind": "Work package",
       "dependencies": [
@@ -530,7 +530,7 @@
       "gate": "G03",
       "github_issue_number": 24,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUnm8g",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/24",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/24",
       "title": "[MMO-G03-03] Define encounter tiers for the China launch",
       "plan_kind": "Work package",
       "dependencies": [
@@ -553,7 +553,7 @@
       "gate": "G03",
       "github_issue_number": 25,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUnp0g",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/25",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/25",
       "title": "[MMO-G03-04] Implement authoritative PvE encounters",
       "plan_kind": "Work package",
       "dependencies": [
@@ -576,7 +576,7 @@
       "gate": "G03",
       "github_issue_number": 26,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUns8A",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/26",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/26",
       "title": "[MMO-G03-05] Build prototype caravan region",
       "plan_kind": "Work package",
       "dependencies": [
@@ -599,7 +599,7 @@
       "gate": "G03",
       "github_issue_number": 27,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUnwEQ",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/27",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/27",
       "title": "[MMO-G03-06] Verify combat readability and controls",
       "plan_kind": "Work package",
       "dependencies": [
@@ -622,7 +622,7 @@
       "gate": "G03",
       "github_issue_number": 28,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUny2Q",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/28",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/28",
       "title": "[MMO-G03-07] Accept gate G03 evidence and exit",
       "plan_kind": "Gate exit",
       "dependencies": [
@@ -650,7 +650,7 @@
       "gate": "G04",
       "github_issue_number": 29,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUn1ew",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/29",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/29",
       "title": "[MMO-G04-01] Define persistent ownership and schema",
       "plan_kind": "Work package",
       "dependencies": [
@@ -672,7 +672,7 @@
       "gate": "G04",
       "github_issue_number": 30,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUn5Uw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/30",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/30",
       "title": "[MMO-G04-02] Prevent transaction duplication",
       "plan_kind": "Work package",
       "dependencies": [
@@ -695,7 +695,7 @@
       "gate": "G04",
       "github_issue_number": 31,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUn7xA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/31",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/31",
       "title": "[MMO-G04-03] Validate sessions and reconnect state",
       "plan_kind": "Work package",
       "dependencies": [
@@ -718,7 +718,7 @@
       "gate": "G04",
       "github_issue_number": 32,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUn_ng",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/32",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/32",
       "title": "[MMO-G04-04] Prove backup restoration",
       "plan_kind": "Work package",
       "dependencies": [
@@ -741,7 +741,7 @@
       "gate": "G04",
       "github_issue_number": 33,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUoDbw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/33",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/33",
       "title": "[MMO-G04-05] Integrate four to eight real players",
       "plan_kind": "Work package",
       "dependencies": [
@@ -764,7 +764,7 @@
       "gate": "G04",
       "github_issue_number": 34,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUoGMg",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/34",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/34",
       "title": "[MMO-G04-06] Diagnose crashes and transaction failures",
       "plan_kind": "Work package",
       "dependencies": [
@@ -787,7 +787,7 @@
       "gate": "G04",
       "github_issue_number": 35,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUoJdw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/35",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/35",
       "title": "[MMO-G04-07] Accept gate G04 evidence and exit",
       "plan_kind": "Gate exit",
       "dependencies": [
@@ -815,7 +815,7 @@
       "gate": "G05",
       "github_issue_number": 36,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUoMvw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/36",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/36",
       "title": "[MMO-G05-01] Implement regional trade prices",
       "plan_kind": "Work package",
       "dependencies": [
@@ -837,7 +837,7 @@
       "gate": "G05",
       "github_issue_number": 37,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUoQUw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/37",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/37",
       "title": "[MMO-G05-02] Implement Trader cargo lifecycle",
       "plan_kind": "Work package",
       "dependencies": [
@@ -860,7 +860,7 @@
       "gate": "G05",
       "github_issue_number": 38,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUoS_w",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/38",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/38",
       "title": "[MMO-G05-03] Implement Hunter escort rewards",
       "plan_kind": "Work package",
       "dependencies": [
@@ -883,7 +883,7 @@
       "gate": "G05",
       "github_issue_number": 39,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUoVuQ",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/39",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/39",
       "title": "[MMO-G05-04] Implement Thief loot delivery",
       "plan_kind": "Work package",
       "dependencies": [
@@ -906,7 +906,7 @@
       "gate": "G05",
       "github_issue_number": 40,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUoYFw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/40",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/40",
       "title": "[MMO-G05-05] Enforce PvP and role transition rules",
       "plan_kind": "Work package",
       "dependencies": [
@@ -929,7 +929,7 @@
       "gate": "G05",
       "github_issue_number": 41,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUoa9Q",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/41",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/41",
       "title": "[MMO-G05-06] Verify the complete caravan economy loop",
       "plan_kind": "Work package",
       "dependencies": [
@@ -952,7 +952,7 @@
       "gate": "G05",
       "github_issue_number": 42,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUod6A",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/42",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/42",
       "title": "[MMO-G05-07] Accept gate G05 evidence and exit",
       "plan_kind": "Gate exit",
       "dependencies": [
@@ -980,7 +980,7 @@
       "gate": "G06",
       "github_issue_number": 43,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUohDA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/43",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/43",
       "title": "[MMO-G06-01] Implement authoritative server weather",
       "plan_kind": "Work package",
       "dependencies": [
@@ -1002,7 +1002,7 @@
       "gate": "G06",
       "github_issue_number": 44,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUoj4A",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/44",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/44",
       "title": "[MMO-G06-02] Enforce server visibility relevance",
       "plan_kind": "Work package",
       "dependencies": [
@@ -1025,7 +1025,7 @@
       "gate": "G06",
       "github_issue_number": 45,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUomXg",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/45",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/45",
       "title": "[MMO-G06-03] Verify Low and High detection parity",
       "plan_kind": "Work package",
       "dependencies": [
@@ -1048,7 +1048,7 @@
       "gate": "G06",
       "github_issue_number": 46,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUoo4g",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/46",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/46",
       "title": "[MMO-G06-04] Integrate fog with combat and trade",
       "plan_kind": "Work package",
       "dependencies": [
@@ -1071,7 +1071,7 @@
       "gate": "G06",
       "github_issue_number": 47,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUorqA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/47",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/47",
       "title": "[MMO-G06-05] Benchmark weather performance",
       "plan_kind": "Work package",
       "dependencies": [
@@ -1094,7 +1094,7 @@
       "gate": "G06",
       "github_issue_number": 48,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUouDQ",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/48",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/48",
       "title": "[MMO-G06-06] Prevent reveal and visibility edge cases",
       "plan_kind": "Work package",
       "dependencies": [
@@ -1117,7 +1117,7 @@
       "gate": "G06",
       "github_issue_number": 49,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUowqw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/49",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/49",
       "title": "[MMO-G06-07] Accept gate G06 evidence and exit",
       "plan_kind": "Gate exit",
       "dependencies": [
@@ -1145,7 +1145,7 @@
       "gate": "G07",
       "github_issue_number": 50,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUozhg",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/50",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/50",
       "title": "[MMO-G07-01] Define progression and PvP power limits",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1167,7 +1167,7 @@
       "gate": "G07",
       "github_issue_number": 51,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUo19w",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/51",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/51",
       "title": "[MMO-G07-02] Award XP only for active play",
       "plan_kind": "Work package",
       "dependencies": [
@@ -1190,7 +1190,7 @@
       "gate": "G07",
       "github_issue_number": 52,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUo4pw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/52",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/52",
       "title": "[MMO-G07-03] Simulate time-compressed XP progression",
       "plan_kind": "Work package",
       "dependencies": [
@@ -1213,7 +1213,7 @@
       "gate": "G07",
       "github_issue_number": 53,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUo7EA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/53",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/53",
       "title": "[MMO-G07-04] Define horizontal endgame goals",
       "plan_kind": "Work package",
       "dependencies": [
@@ -1236,7 +1236,7 @@
       "gate": "G07",
       "github_issue_number": 54,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUo-Hw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/54",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/54",
       "title": "[MMO-G07-05] Implement a rare regional boss",
       "plan_kind": "Work package",
       "dependencies": [
@@ -1259,7 +1259,7 @@
       "gate": "G07",
       "github_issue_number": 55,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpB1w",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/55",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/55",
       "title": "[MMO-G07-06] Validate progression curves and PvP power",
       "plan_kind": "Work package",
       "dependencies": [
@@ -1282,7 +1282,7 @@
       "gate": "G07",
       "github_issue_number": 56,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpEgQ",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/56",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/56",
       "title": "[MMO-G07-07] Accept gate G07 evidence and exit",
       "plan_kind": "Gate exit",
       "dependencies": [
@@ -1310,7 +1310,7 @@
       "gate": "G08",
       "github_issue_number": 57,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpGwA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/57",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/57",
       "title": "[MMO-G08-01] Package the closed prototype build",
       "plan_kind": "Work package",
       "dependencies": [
@@ -1332,7 +1332,7 @@
       "gate": "G08",
       "github_issue_number": 58,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpLwA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/58",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/58",
       "title": "[MMO-G08-02] Schedule user-approved real-player tests",
       "plan_kind": "Work package",
       "dependencies": [
@@ -1355,7 +1355,7 @@
       "gate": "G08",
       "github_issue_number": 59,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpO0w",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/59",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/59",
       "title": "[MMO-G08-03] Run and analyze closed playtests",
       "plan_kind": "Work package",
       "dependencies": [
@@ -1378,7 +1378,7 @@
       "gate": "G08",
       "github_issue_number": 60,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpSjA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/60",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/60",
       "title": "[MMO-G08-04] Resolve critical prototype defects",
       "plan_kind": "Work package",
       "dependencies": [
@@ -1401,7 +1401,7 @@
       "gate": "G08",
       "github_issue_number": 61,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpV3w",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/61",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/61",
       "title": "[MMO-G08-05] Report hardware and access evidence",
       "plan_kind": "Work package",
       "dependencies": [
@@ -1424,7 +1424,7 @@
       "gate": "G08",
       "github_issue_number": 62,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpYiA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/62",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/62",
       "title": "[MMO-G08-06] Decide whether to continue reduce or stop",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1447,7 +1447,7 @@
       "gate": "G08",
       "github_issue_number": 63,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpa_Q",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/63",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/63",
       "title": "[MMO-G08-07] Accept gate G08 evidence and exit",
       "plan_kind": "Gate exit",
       "dependencies": [
@@ -1475,7 +1475,7 @@
       "gate": "G09",
       "github_issue_number": 64,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpdWw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/64",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/64",
       "title": "[MMO-G09-01] Re-estimate and approve alpha scale",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1497,7 +1497,7 @@
       "gate": "G09",
       "github_issue_number": 65,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpf0g",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/65",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/65",
       "title": "[MMO-G09-02] Approve funding and operating costs",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1520,7 +1520,7 @@
       "gate": "G09",
       "github_issue_number": 66,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpjeA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/66",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/66",
       "title": "[MMO-G09-03] Validate the approved alpha load model",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1543,7 +1543,7 @@
       "gate": "G09",
       "github_issue_number": 67,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpl2Q",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/67",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/67",
       "title": "[MMO-G09-04] Review expanded alpha security",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1566,7 +1566,7 @@
       "gate": "G09",
       "github_issue_number": 68,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpoYA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/68",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/68",
       "title": "[MMO-G09-05] Bound expanded alpha content",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1589,7 +1589,7 @@
       "gate": "G09",
       "github_issue_number": 69,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpr-Q",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/69",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/69",
       "title": "[MMO-G09-06] Evaluate the authorized expanded alpha",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1612,7 +1612,7 @@
       "gate": "G09",
       "github_issue_number": 70,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpvpQ",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/70",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/70",
       "title": "[MMO-G09-07] Accept gate G09 evidence and exit",
       "plan_kind": "Gate exit",
       "dependencies": [
@@ -1640,7 +1640,7 @@
       "gate": "G10",
       "github_issue_number": 71,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUpyIQ",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/71",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/71",
       "title": "[MMO-G10-01] Re-estimate and fund public beta",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1662,7 +1662,7 @@
       "gate": "G10",
       "github_issue_number": 72,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUp13Q",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/72",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/72",
       "title": "[MMO-G10-02] Validate distribution updates and rollback",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1685,7 +1685,7 @@
       "gate": "G10",
       "github_issue_number": 73,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUp4ew",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/73",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/73",
       "title": "[MMO-G10-03] Review public beta security",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1708,7 +1708,7 @@
       "gate": "G10",
       "github_issue_number": 74,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUp8Mw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/74",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/74",
       "title": "[MMO-G10-04] Verify privacy and public use requirements",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1731,7 +1731,7 @@
       "gate": "G10",
       "github_issue_number": 75,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUp-tg",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/75",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/75",
       "title": "[MMO-G10-05] Exercise beta operations and incidents",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1754,7 +1754,7 @@
       "gate": "G10",
       "github_issue_number": 76,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUqBOA",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/76",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/76",
       "title": "[MMO-G10-06] Evaluate beta evidence and launch criteria",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1777,7 +1777,7 @@
       "gate": "G10",
       "github_issue_number": 77,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUqEkQ",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/77",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/77",
       "title": "[MMO-G10-07] Accept gate G10 evidence and exit",
       "plan_kind": "Gate exit",
       "dependencies": [
@@ -1805,7 +1805,7 @@
       "gate": "G11",
       "github_issue_number": 78,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUqHCQ",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/78",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/78",
       "title": "[MMO-G11-01] Re-estimate and approve limited launch",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1827,7 +1827,7 @@
       "gate": "G11",
       "github_issue_number": 79,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUqJfw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/79",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/79",
       "title": "[MMO-G11-02] Rehearse release rollback and restore",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1850,7 +1850,7 @@
       "gate": "G11",
       "github_issue_number": 80,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUqLqw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/80",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/80",
       "title": "[MMO-G11-03] Enforce launch capacity limits",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1873,7 +1873,7 @@
       "gate": "G11",
       "github_issue_number": 81,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUqOMQ",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/81",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/81",
       "title": "[MMO-G11-04] Exercise launch incident operations",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1896,7 +1896,7 @@
       "gate": "G11",
       "github_issue_number": 82,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUqQkQ",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/82",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/82",
       "title": "[MMO-G11-05] Validate support and moderation process",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1919,7 +1919,7 @@
       "gate": "G11",
       "github_issue_number": 83,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUqTjw",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/83",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/83",
       "title": "[MMO-G11-06] Evaluate limited launch and next decisions",
       "plan_kind": "Decision",
       "dependencies": [
@@ -1942,7 +1942,7 @@
       "gate": "G11",
       "github_issue_number": 84,
       "github_node_id": "I_kwDOWDaJDM8AAAABkUqV5A",
-      "url": "https://github.com/Maeximilion/caravan-prototype/issues/84",
+      "url": "https://github.com/Maeximilion/roads-of-jade/issues/84",
       "title": "[MMO-G11-07] Accept gate G11 evidence and exit",
       "plan_kind": "Gate exit",
       "dependencies": [

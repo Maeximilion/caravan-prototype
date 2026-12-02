@@ -9,8 +9,12 @@ from automation import review
 from automation.review_adapters import PrivateLedger
 from automation.review_attempt import snapshot
 from automation.review_smoke import StageFiles, dispatch_identity, execute, main, subject_from_github
-from automation.review_transport import IDENTITY_QUERY, messages_transport
+from automation.review_transport import IDENTITY_QUERY, github_transport, messages_transport
 from test_review_attempt import Fixture
+
+
+REVIEW_STAGES = ("prepare", "identity", "reserve", "refresh", "infer", "settle", "publish")
+SUMMARY_MARKER = "<!-- caravan-review:summary -->\n"
 
 
 class OwnerSmokeTests(unittest.TestCase):
@@ -38,10 +42,13 @@ class OwnerSmokeTests(unittest.TestCase):
 
     def run_stages(self, *stages):
         f = self.f
-        def publisher(method, path, body):
+        def send(host, method, path, headers, body):
+            self.assertEqual(host, "api.github.com")
+            path = path.removeprefix("/")
             if method == "POST" and path == "graphql" and body == IDENTITY_QUERY:
                 return {"data": {"viewer": self.viewer}}
             return f.publisher(method, path, body)
+        publisher = github_transport("fixture", role="publisher", repository=review.REPOSITORY, send=send)
         def current():
             return snapshot(f.config, lambda: (f.pr, review.digest(f.config)), f.api.__getitem__)
         for stage in stages:
@@ -168,15 +175,114 @@ class OwnerSmokeTests(unittest.TestCase):
 
     def test_isolated_stages_and_duplicate_dispatch(self):
         self.f.api["git/ref/heads/main"] = {"object": {"sha": self.f.base}}
-        stages = ["prepare", "identity", "reserve", "refresh", "infer", "settle", "publish"]
-        self.run_stages(*stages)
+        self.run_stages(*REVIEW_STAGES)
         self.assertEqual(self.f.model_calls, 1)
         self.assertEqual(len(self.f.posts), 2)
         with tempfile.TemporaryDirectory() as second:
             self.files = StageFiles(Path(second))
-            self.run_stages(*stages)
+            self.run_stages(*REVIEW_STAGES)
         self.assertEqual(self.f.model_calls, 1)
         self.assertEqual(len(self.f.posts), 2)
+
+    def settle_review(self):
+        f = self.f
+        f.api["git/ref/heads/main"] = {"object": {"sha": f.base}}
+        self.run_stages(*REVIEW_STAGES[:-1])
+        return self.files.get("packet")["identifier"]
+
+    def interrupt_publication(self, method, endpoint, *, write_committed):
+        publish = self.f.publisher
+        target = f"repos/{review.REPOSITORY}/{endpoint}"
+
+        def request(verb, path, body):
+            if (verb, path) == (method, target):
+                if write_committed:
+                    publish(verb, path, body)
+                raise TimeoutError("publication response lost")
+            return publish(verb, path, body)
+
+        with patch.object(self.f, "publisher", side_effect=request):
+            with self.assertRaisesRegex(TimeoutError, "publication response lost"):
+                self.run_stages("publish")
+
+    def assert_publication_recovers(self, method, endpoint, *, write_committed):
+        f = self.f
+        reviews = f.api["pulls/7/reviews" + f.page]
+        summaries = f.api["issues/7/comments" + f.page]
+        previous_summary = SUMMARY_MARKER + "<!-- caravan-review:" + "e" * 64 + " -->\nPrevious review"
+        if method == "PATCH":
+            summaries.append({"id": 2, "user": {"node_id": f.config["publisher_id"]}, "body": previous_summary})
+            f.pr["comments"] = 1
+
+        key = self.settle_review()
+        settled_oid, receipt = f.oid, self.ledger.load(key)
+        self.interrupt_publication(method, endpoint, write_committed=write_committed)
+        self.assertEqual([row["commit_id"] for row in reviews], [f.head])
+        expected_summary = SUMMARY_MARKER + reviews[0]["body"]
+        if write_committed and endpoint != "pulls/7/reviews":
+            self.assertEqual([row["body"] for row in summaries], [expected_summary])
+        else:
+            self.assertEqual([row["body"] for row in summaries], [previous_summary] if method == "PATCH" else [])
+
+        with tempfile.TemporaryDirectory() as retry:
+            self.files = StageFiles(Path(retry))
+            self.run_stages(*REVIEW_STAGES)
+            self.assertEqual(self.files.get("packet")["identifier"], key)
+
+        self.assertEqual(f.model_calls, 1)
+        self.assertEqual({key: entry["actual"] for key, entry in f.entries.items()}, {key: 180})
+        self.assertEqual(f.oid, settled_oid)
+        self.assertEqual(self.ledger.load(key), receipt)
+        self.assertEqual([row["commit_id"] for row in reviews], [f.head])
+        self.assertTrue(reviews[0]["body"].startswith(f"<!-- caravan-review:{key} -->\n"))
+        self.assertEqual([(row["id"], row["body"]) for row in summaries], [(2, expected_summary)])
+        summary_write = ("PATCH", endpoint) if method == "PATCH" else ("POST", "issues/7/comments")
+        self.assertEqual([(verb, path) for verb, path, _ in f.posts],
+                         [("POST", "pulls/7/reviews"), summary_write])
+
+    def test_retry_after_review_confirmation_is_lost(self):
+        self.assert_publication_recovers("POST", "pulls/7/reviews", write_committed=True)
+
+    def test_retry_after_summary_creation_did_not_commit(self):
+        self.assert_publication_recovers("POST", "issues/7/comments", write_committed=False)
+
+    def test_retry_after_summary_creation_confirmation_is_lost(self):
+        self.assert_publication_recovers("POST", "issues/7/comments", write_committed=True)
+
+    def test_retry_after_summary_update_did_not_commit(self):
+        self.assert_publication_recovers("PATCH", "issues/comments/2", write_committed=False)
+
+    def test_retry_after_summary_update_confirmation_is_lost(self):
+        self.assert_publication_recovers("PATCH", "issues/comments/2", write_committed=True)
+
+    def test_retry_cannot_summarize_old_review_after_head_moves(self):
+        f = self.f
+        key = self.settle_review()
+        settled_oid = f.oid
+        self.interrupt_publication("POST", "pulls/7/reviews", write_committed=True)
+        publish = f.publisher
+        old_head = f.head
+        comment_list = f"repos/{review.REPOSITORY}/issues/7/comments{f.page}"
+
+        def request(method, path, body):
+            result = publish(method, path, body)
+            if (method, path) == ("GET", comment_list):
+                f.pr["head"]["sha"] = "f" * 40
+            return result
+
+        with patch.object(f, "publisher", side_effect=request):
+            with self.assertRaisesRegex(ValueError, "publication revision or context changed"):
+                self.run_stages("publish")
+        self.assertNotEqual(f.pr["head"]["sha"], old_head)
+        with self.assertRaisesRegex(ValueError, "publication revision or context changed"):
+            self.run_stages("publish")
+
+        self.assertEqual([row["commit_id"] for row in f.api["pulls/7/reviews" + f.page]], [old_head])
+        self.assertEqual(f.api["issues/7/comments" + f.page], [])
+        self.assertEqual([(verb, path) for verb, path, _ in f.posts], [("POST", "pulls/7/reviews")])
+        self.assertEqual(f.model_calls, 1)
+        self.assertEqual({key: entry["actual"] for key, entry in f.entries.items()}, {key: 180})
+        self.assertEqual(f.oid, settled_oid)
 
     def test_self_publisher_or_missing_identity_never_reserves_or_infers(self):
         f = self.f

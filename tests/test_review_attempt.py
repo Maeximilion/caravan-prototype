@@ -80,6 +80,11 @@ class Fixture:
         if method == "GET":
             return self.api[path]
         self.posts.append((method, path, body))
+        if method == "PATCH":
+            assert path == "issues/comments/2"
+            row, = self.api["issues/7/comments" + self.page]
+            row["body"] = body["body"]
+            return row
         assert method == "POST"
         if path == "pulls/7/reviews":
             assert body["event"] == "COMMENT"

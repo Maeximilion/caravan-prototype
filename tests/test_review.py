@@ -15,11 +15,12 @@ class PreparationTests(unittest.TestCase):
                     "event": "pull_request", "status": "completed", "conclusion": "success",
                     "workflow_id": 41, "path": review.WORKFLOW, "repository": self.repo,
                     "head_repository": self.repo, "head_sha": self.head,
+                    "head_branch": "feature/review",
                     "pull_requests": [pr_ref]}
         self.event = {"action": "completed", "repository": self.repo, "workflow_run": self.run}
         self.pr = {"number": 7, "state": "open", "draft": False, "body": "Closes #1",
                    "user": {"login": review.OWNER, "type": "User"}, "changed_files": 1,
-                   "head": {"sha": self.head, "repo": self.repo},
+                   "head": {"sha": self.head, "repo": self.repo, "ref": "feature/review"},
                    "base": {"sha": self.base, "repo": self.repo, "ref": "main"}}
         self.responses = {
             "actions/runs/101": copy.deepcopy(self.run),
@@ -111,6 +112,103 @@ class PreparationTests(unittest.TestCase):
                 self.responses["pulls/7"]["user"] = {"login": "other", "type": "User"}
                 with self.assertRaises(ValueError):
                     self.prepare()
+
+    def closed_validation(self):
+        self.run["pull_requests"] = []
+        self.responses["actions/runs/101"]["pull_requests"] = []
+        self.pr["state"] = "closed"
+        endpoint = f"commits/{self.head}/pulls?per_page=100"
+        self.responses[endpoint] = [copy.deepcopy(self.pr)]
+        del self.responses["pulls/7/files?per_page=100&page=1"]
+        return endpoint
+
+    def test_delayed_closed_validation_skips_even_after_main_advanced(self):
+        original_association = self.run["pull_requests"]
+        self.closed_validation()
+        for association in ([], original_association):
+            with self.subTest(wake_associated=bool(association)):
+                self.run["pull_requests"] = association
+                result = review.prepare_run(self.event, "d" * 40, self.responses.__getitem__,
+                                            lambda *_: self.fail("closed PR reached the gate"))
+                self.assertEqual(result, {"pull_request": 7, "head": self.head, "state": "skipped",
+                                          "reason": "validated_pr_already_closed", "inference_calls": 0})
+
+    def test_recovered_association_cannot_admit_an_open_or_unconfirmed_pr(self):
+        endpoint = self.closed_validation()
+        closed = self.responses[endpoint][0]
+        for rows, reason in (([], "no PR"), ([closed, dict(closed, number=8)], "multiple PRs"),
+                             (None, "invalid response"), ([dict(closed, state="open")], "still open")):
+            with self.subTest(reason=reason):
+                self.responses[endpoint] = rows
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.prepare()
+        self.responses[endpoint] = [closed]
+        self.pr["state"] = "open"
+        with self.assertRaisesRegex(ValueError, "still open"):
+            self.prepare()
+        self.assertFalse(self.calls)
+
+    def test_unavailable_commit_association_hides_api_details(self):
+        endpoint = self.closed_validation()
+
+        def fetch(path):
+            if path == endpoint:
+                raise ValueError("untrusted response text")
+            return self.responses[path]
+
+        with self.assertRaisesRegex(review.AssociationError,
+                                    r"\AGitHub commit-to-PR association is unavailable\.\Z"):
+            review.prepare_run(self.event, self.base, fetch,
+                               lambda *_: self.fail("unavailable lookup reached the gate"))
+
+    def test_ambiguous_run_associations_do_not_use_commit_lookup(self):
+        original_association = self.run["pull_requests"]
+        self.closed_validation()
+        for source in (self.run, self.responses["actions/runs/101"]):
+            with self.subTest(wakeup=source is self.run):
+                source["pull_requests"] = [original_association[0], dict(original_association[0], number=8)]
+                with self.assertRaisesRegex(ValueError, "ambiguous PR associations"):
+                    self.prepare()
+                source["pull_requests"] = []
+
+    def test_recovered_association_rejects_changes_to_pr_identity(self):
+        self.closed_validation()
+        original = self.pr
+        for changes in ({"number": 8}, {"head": dict(original["head"], sha="c" * 40)},
+                        {"head": dict(original["head"], ref="feature/other")},
+                        {"head": dict(original["head"], repo={"full_name": "other/repo"})},
+                        {"base": dict(original["base"], ref="other")},
+                        {"base": dict(original["base"], sha="c" * 40)},
+                        {"user": {"login": "other", "type": "User"}}):
+            with self.subTest(changes=changes):
+                self.responses["pulls/7"] = dict(original, **changes)
+                with self.assertRaises(ValueError):
+                    self.prepare()
+        self.assertFalse(self.calls)
+
+    def test_recovered_association_still_requires_exact_successful_validation(self):
+        self.closed_validation()
+        self.responses["actions/runs/101/attempts/1/jobs?per_page=100"]["jobs"][1]["head_sha"] = "c" * 40
+        with self.assertRaisesRegex(ValueError, "automation-tests"):
+            self.prepare()
+        self.assertFalse(self.calls)
+
+    def test_lost_association_needs_matching_run_and_wakeup_evidence(self):
+        original_association = self.run["pull_requests"]
+        self.closed_validation()
+        live = self.responses["actions/runs/101"]
+        for changes in ({"head_sha": "c" * 40}, {"head_branch": "other"}, {"run_attempt": 2},
+                        {"head_repository": {"full_name": "other/repo"}},
+                        {"pull_requests": None}, {"pull_requests": original_association}):
+            with self.subTest(changes=changes):
+                self.responses["actions/runs/101"] = dict(live, **changes)
+                with self.assertRaises(ValueError):
+                    self.prepare()
+        self.responses["actions/runs/101"] = live
+        self.run["pull_requests"] = [dict(original_association[0], number=8)]
+        with self.assertRaisesRegex(ValueError, "wakeup PR"):
+            self.prepare()
+        self.assertFalse(self.calls)
 
     def test_path_pagination_and_caps(self):
         first = [{"filename": str(i), "status": "added"} for i in range(100)]

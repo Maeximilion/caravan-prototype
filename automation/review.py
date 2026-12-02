@@ -16,6 +16,10 @@ WORKFLOW = ".github/workflows/pr-validation.yml"
 SHA = re.compile(r"[0-9a-f]{40}")
 
 
+class AssociationError(ValueError):
+    """Fixed diagnostic for a missing or conflicting PR association."""
+
+
 def require(condition, reason):
     if not condition:
         raise ValueError(reason)
@@ -40,9 +44,8 @@ def read_policy(name):
     return json.loads((ROOT / "governance" / name).read_text(encoding="utf-8"))
 
 
-def run_subject(event, workflow):
+def verify_run(event, run, workflow):
     repo = event["repository"]
-    run = event["workflow_run"]
     require(repo["full_name"] == REPOSITORY and repo["default_branch"] == "main",
             "unexpected repository or default branch")
     require(event["action"] == "completed" and run["event"] == "pull_request"
@@ -54,13 +57,29 @@ def run_subject(event, workflow):
     require(workflow["path"] == WORKFLOW and workflow["state"] == "active"
             and run["workflow_id"] == workflow["id"] and run["path"] == WORKFLOW,
             "unexpected validation workflow")
-    require(len(run["pull_requests"]) == 1, "expected exactly one associated PR")
-    pr = run["pull_requests"][0]
+    require(SHA.fullmatch(run["head_sha"]), "invalid validation head")
+
+
+def reference_subject(pr, head):
     require(type(pr["number"]) is int and pr["number"] > 0, "invalid PR number")
-    require(pr["head"]["sha"] == run["head_sha"] and SHA.fullmatch(run["head_sha"]),
-            "validation head differs from its associated PR")
+    require(pr["head"]["sha"] == head, "validation head differs from its associated PR")
     require(SHA.fullmatch(pr["base"]["sha"]), "invalid validation base")
-    return pr["number"], pr["base"]["sha"], pr["head"]["sha"]
+    return pr["number"], pr["base"]["sha"], head
+
+
+def run_associations(run):
+    rows = run.get("pull_requests")
+    if not isinstance(rows, list) or len(rows) > 1:
+        raise AssociationError("Validation run has invalid or ambiguous PR associations.")
+    return rows
+
+
+def run_subject(event, workflow):
+    run = event["workflow_run"]
+    verify_run(event, run, workflow)
+    rows = run_associations(run)
+    require(rows, "expected exactly one associated PR")
+    return reference_subject(rows[0], run["head_sha"])
 
 
 def verify_identity(pr, number):
@@ -112,16 +131,71 @@ def verify_validation_jobs(run, fetch):
                 f"{name} missing, duplicated, skipped, failed or on another head")
 
 
+def closed_subject(pr, number, head, branch):
+    try:
+        verify_identity(pr, number)
+        subject = reference_subject(pr, head)
+        require(pr["head"]["ref"] == branch, "PR head branch differs")
+    except (ValueError, KeyError, TypeError):
+        raise AssociationError("Commit-associated PR identity or revision could not be verified.") from None
+    if pr.get("state") == "open":
+        raise AssociationError("Commit-associated PR is still open.")
+    if pr.get("state") != "closed":
+        raise AssociationError("Commit-associated PR closure could not be verified.")
+    return subject
+
+
+def skip_closed_validation(wake, current, expected_subject, fetch):
+    head = wake["head_sha"]
+    branch = wake.get("head_branch")
+    if not isinstance(branch, str) or not branch or current.get("head_branch") != branch:
+        raise AssociationError("Validation head branch is missing or differs from the wakeup event.")
+    verify_validation_jobs(current, fetch)
+    try:
+        rows = fetch(f"commits/{head}/pulls?per_page=100")
+    except (ValueError, KeyError, OSError, subprocess.SubprocessError):
+        raise AssociationError("GitHub commit-to-PR association is unavailable.") from None
+    # A full first page is already ambiguous. A singleton on this page is complete.
+    if not isinstance(rows, list):
+        raise AssociationError("GitHub commit-to-PR lookup returned an invalid response.")
+    if not rows:
+        raise AssociationError("GitHub commit-to-PR lookup found no PR.")
+    if len(rows) != 1:
+        raise AssociationError("GitHub commit-to-PR lookup found multiple PRs.")
+    candidate = rows[0]
+    number = candidate.get("number") if isinstance(candidate, dict) else None
+    if type(number) is not int or number <= 0:
+        raise AssociationError("GitHub commit-to-PR lookup returned an invalid PR number.")
+    subject = closed_subject(candidate, number, head, branch)
+    if expected_subject is not None and subject != expected_subject:
+        raise AssociationError("Commit-associated PR differs from the wakeup PR.")
+    if closed_subject(fetch(f"pulls/{number}"), number, head, branch) != subject:
+        raise AssociationError("Commit-associated PR revision changed during readback.")
+    return {"pull_request": number, "head": head, "state": "skipped",
+            "reason": "validated_pr_already_closed", "inference_calls": 0}
+
+
 def prepare_run(event, trusted_sha, fetch, check_gate):
     workflow = fetch("actions/workflows/pr-validation.yml")
-    number, base, head = run_subject(event, workflow)
     wake = event["workflow_run"]
-    require(type(wake["id"]) is int and wake["id"] > 0, "missing validation run identity")
+    verify_run(event, wake, workflow)
+    require(type(wake["id"]) is int and wake["id"] > 0
+            and type(wake["run_attempt"]) is int and wake["run_attempt"] > 0,
+            "missing validation run identity")
     current = fetch(f"actions/runs/{wake['id']}")
-    require(current["id"] == wake["id"] and current["run_attempt"] == wake["run_attempt"],
-            "validation run was superseded")
-    require(run_subject({**event, "workflow_run": current}, workflow) == (number, base, head),
-            "live run differs from wakeup event")
+    require(current["id"] == wake["id"] and type(current["run_attempt"]) is int
+            and current["run_attempt"] == wake["run_attempt"], "validation run was superseded")
+    verify_run(event, current, workflow)
+    head = wake["head_sha"]
+    if current["head_sha"] != head:
+        raise AssociationError("Live validation head differs from the wakeup event.")
+    wake_rows, live_rows = run_associations(wake), run_associations(current)
+    wake_subject = reference_subject(wake_rows[0], head) if wake_rows else None
+    if not live_rows:
+        return skip_closed_validation(wake, current, wake_subject, fetch)
+    if wake_subject is None or reference_subject(live_rows[0], head) != wake_subject:
+        raise AssociationError("Live PR association differs from the wakeup event.")
+    number, base, head = wake_subject
     skipped = {"pull_request": number, "head": head, "state": "skipped", "inference_calls": 0}
     pr = fetch(f"pulls/{number}")
     verify_identity(pr, number)
@@ -193,7 +267,10 @@ def main(argv):
     report = prepare_run(event, os.environ["GITHUB_SHA"], get_json, check_gate)
     print(json.dumps(report, sort_keys=True))
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
-        status = "Skipped closed or draft PR." if report["state"] == "skipped" else reason
+        if report.get("reason") == "validated_pr_already_closed":
+            status = "Skipped delayed validation. The verified PR was already closed."
+        else:
+            status = "Skipped closed or draft PR." if report["state"] == "skipped" else reason
         summary.write(f"PR #{report['pull_request']}, head `{report['head']}`. {status} No inference occurred.\n")
     return 0
 
@@ -201,5 +278,7 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
+    except AssociationError as error:
+        sys.exit(f"Review preparation stopped: {error}")
     except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
         sys.exit("Review preparation stopped: metadata, gate or policy could not be verified.")

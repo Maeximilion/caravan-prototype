@@ -15,7 +15,9 @@ git switch -c dev-codex/short-topic
 
 For later sessions, `python automation/sync_main.py` fetches from origin, locates the checkout of main and fast-forwards it. It reports uncommitted changes or unpublished main commits so that they can be handled explicitly. On this project's canonical Windows clone the same command is available as `git sync-main`.
 
-Commit the intended files and run the local checks. Push the topic branch with `git push -u origin HEAD` and open a pull request targeting main. Include exactly one line `Closes #123` with the actual registered issue number. The maintainer verifies the current revision, reviews open findings and performs the final merge. After merge, repeat the fetch and fast-forward from the canonical checkout. Preserve any diverged or dirty local branch for reconciliation.
+Commit the intended files and run the local checks. Push the topic branch with `git push -u origin HEAD`. Open the first PR against main. Branch dependent work from its prerequisite and target the preceding branch while the stack is open. Identify the prerequisite in the PR and include exactly one line `Closes #123` with the actual registered issue number.
+
+The owner authorizes Codex to merge ready PRs on the owner's behalf when the required checks pass and review findings are resolved. Merge the lowest dependency first. After each merge, fetch and fast-forward the canonical main. Retarget the next PR to main, update its branch with the merged prerequisite, and verify the required checks for that head and base. Use the reviewed head SHA when merging. Resolve conflicts and repeat affected reviews and checks before proceeding. Preserve any diverged or dirty local branch for reconciliation.
 
 ## Local checks
 
@@ -25,4 +27,4 @@ Use the [repository layout](README.md#repository-layout) for new files. Follow t
 
 ## Gate decisions
 
-The owner can approve scope and evidence in a reviewed change. An issue closure, milestone date or passing status alone does not accept a gate. The owner accepted G00 on 2 December 2026 and deferred the weaker PC decision to release. G01 remains active for repository infrastructure. The later G02 decision covers validation of the chosen Unreal Engine 5 build. [Owner decision](https://github.com/Maeximilion/roads-of-jade/issues/7). See [the game brief](docs/game.md) and [the gate state](governance/gates.json).
+The owner can approve scope and evidence in a reviewed change. An issue closure, milestone date or passing status alone does not accept a gate. The owner accepted G00 on 2 December 2026 and deferred the weaker PC decision to release. G01 remains active for repository infrastructure. The later G02 decision covers validation of the chosen Unreal Engine 5 build. [Owner decision](https://github.com/Maeximilion/roads-of-jade/issues/7). See [the game brief](docs/game.md), the [gate state](governance/gates.json) and the [transition rules](docs/gates.md).

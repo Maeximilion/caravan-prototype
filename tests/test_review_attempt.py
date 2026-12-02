@@ -232,7 +232,9 @@ class ReviewAttemptTests(unittest.TestCase):
         f.repo["owner"] = {"login": review.OWNER}
         policy = dict(project_state="paused", active_gate=None, completed_gates=list(GATES[:9]), eligible_issues=[],
                       suspended_gate=None, resume_target="G09")
-        proposal = dict(policy, project_state="running", active_gate="G09", resume_target=None)
+        proposal = dict(policy, project_state="running", active_gate="G09",
+                        resume_target=None, eligible_issues=["MMO-G09-01"])
+        registry = {"issues": [{"github_issue_number": 64, "id": "MMO-G09-01", "gate": "G09"}]}
         path = "governance/gates.json"
         data = json.dumps(proposal).encode()
         oid = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
@@ -243,9 +245,9 @@ class ReviewAttemptTests(unittest.TestCase):
         owner = {"id": 1, "user": {"login": review.OWNER}, "body": f"Activate G09 {f.base} {f.head}"}
         f.pr["comments"] = 1
         f.api["issues/7/comments" + f.page] = [owner]
-        review.verify_gate(f.pr, [path], policy, {"issues": []}, f.api.__getitem__)
+        review.verify_gate(f.pr, [path], policy, registry, f.api.__getitem__)
         with self.assertRaises(ValueError):
-            review.verify_gate(f.pr, [path, "Game/main.cpp"], policy, {"issues": []}, f.api.__getitem__)
+            review.verify_gate(f.pr, [path, "Game/main.cpp"], policy, registry, f.api.__getitem__)
         owner["body"] = f"Activate G09 {f.base} {'f' * 40}"
         with self.assertRaises(ValueError):
-            review.verify_gate(f.pr, [path], policy, {"issues": []}, f.api.__getitem__)
+            review.verify_gate(f.pr, [path], policy, registry, f.api.__getitem__)

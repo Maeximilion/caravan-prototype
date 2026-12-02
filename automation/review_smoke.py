@@ -10,7 +10,9 @@ import sys
 from automation.review import OWNER, REPOSITORY, SHA, WORKFLOW, changed_paths, digest, read_policy, require, run_subject, validate_pr, verify_gate, verify_validation_jobs
 from automation.review_adapters import PrivateLedger
 from automation.review_attempt import infer, publish_attempt, reserve_attempt, settle_attempt, snapshot, validate_config
-from automation.review_transport import IDENTITY_QUERY, github_transport, json_request, messages_transport
+from automation.review_transport import (
+    IDENTITY_QUERY, github_transport, json_request, messages_transport, validate_workspace_id,
+)
 
 
 def dispatch_identity(env):
@@ -65,6 +67,13 @@ def validate_approval(record, packet, config, now):
                 and record.get(key) == config[key], "actual evidence digests required")
     require(datetime.fromisoformat(record["valid_from"]) <= now < datetime.fromisoformat(record["valid_until"]),
             "private approval outside validity period")
+    workspace_id = record.get("anthropic_workspace_id")
+    if "anthropic_workspace_digest" in config:
+        validate_workspace_id(workspace_id)
+        require(digest(workspace_id) == config["anthropic_workspace_digest"], "private approval workspace mismatch")
+    else:
+        require("anthropic_workspace_id" not in record, "workspace is not pinned in the trusted policy")
+    return workspace_id
 
 
 class StageFiles:
@@ -81,12 +90,14 @@ class StageFiles:
         return json.loads((self.path / name).read_text(encoding="utf-8"))
 
 
-def execute(stage, *, files, config, clock, current=None, ledger=None, provider=None, publisher=None, read=None):
+def execute(stage, *, files, config, clock, current=None, ledger=None, provider_for=None, publisher=None, read=None):
     validate_config(config)
+    workspace_digest = config.get("anthropic_workspace_digest")
     if stage == "prepare":
-        files.put("packet", current())
+        files.put("packet", {**current(), "anthropic_workspace_digest": workspace_digest})
         return
     packet = files.get("packet")
+    require(packet["anthropic_workspace_digest"] == workspace_digest, "workspace changed after preparation")
     identifier = packet["identifier"]
     if stage == "identity":
         response = publisher("POST", "graphql", IDENTITY_QUERY)
@@ -112,12 +123,13 @@ def execute(stage, *, files, config, clock, current=None, ledger=None, provider=
         if not held["fresh"]:
             return
         now = clock()
-        validate_approval(files.get("approval"), packet, config, now)
+        workspace_id = validate_approval(files.get("approval"), packet, config, now)
         age = now - datetime.fromisoformat(files.get("refresh"))
         require(timedelta(0) <= age <= timedelta(minutes=2), "fresh dispatch verification required")
         number, manifest = packet["number"], packet["manifest"]
         validate_pr(read(f"pulls/{number}"), number, manifest["base"], manifest["head"])
         require(read("git/ref/heads/main")["object"]["sha"] == manifest["base"], "base moved before dispatch")
+        provider = provider_for(workspace_id)
         files.put("dispatch-started", identifier)
         files.put("response", infer(config, packet, held, provider, clock))
     elif stage == "settle":
@@ -167,7 +179,9 @@ def main(args):
         transport = github_transport(os.environ["LEDGER_TOKEN"], role="ledger", repository=host)
         services["ledger"] = PrivateLedger(transport, host=host, pool=config["pool"])
     if stage == "infer":
-        services["provider"] = messages_transport(os.environ["ANTHROPIC_API_KEY"])
+        def provider_for(workspace_id):
+            return messages_transport(os.environ["ANTHROPIC_API_KEY"], workspace_id=workspace_id)
+        services["provider_for"] = provider_for
         # The public prototype permits revision reads without passing a GitHub token to inference.
         def public_read(path):
             return json_request("api.github.com", "GET", f"/repos/{REPOSITORY}/{path}",

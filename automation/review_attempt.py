@@ -1,6 +1,7 @@
 """Shared stages for the trusted manual review and deterministic integration tests."""
 
 from datetime import datetime, timezone
+import re
 
 from automation.review import REPOSITORY, digest, require
 from automation.review_adapters import PROMPT, ask_messages, publish
@@ -20,6 +21,10 @@ def validate_config(config):
             and config["max_monthly_usd"] == 50 and config["paid_fallback"] is False
             and config["auto_topup"] is False and config["environment"] == "review-api"
             and config["permitted_ref"] == "refs/heads/main", "unsafe review configuration")
+    if "anthropic_workspace_digest" in config:
+        workspace_digest = config["anthropic_workspace_digest"]
+        require(isinstance(workspace_digest, str) and re.fullmatch(r"[a-f0-9]{64}", workspace_digest),
+                "invalid approved workspace digest")
     require(type(config.get("verified_model_context_tokens")) is int
             and 0 < config["verified_model_context_tokens"] <= config["input_token_bound"],
             "the model's complete context is not covered by the reservation")

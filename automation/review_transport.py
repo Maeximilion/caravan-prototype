@@ -60,12 +60,21 @@ def github_transport(token, *, role, repository, send=json_request):
     return request
 
 
-def messages_transport(key, *, send=json_request):
+def validate_workspace_id(workspace_id):
+    require(isinstance(workspace_id, str) and re.fullmatch(r"wrkspc_[A-Za-z0-9]+", workspace_id),
+            "invalid Anthropic workspace identifier")
+
+
+def messages_transport(key, *, workspace_id=None, send=json_request):
     require(isinstance(key, str) and key, "inference credential required")
+    fixed_headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    if workspace_id is not None:
+        validate_workspace_id(workspace_id)
+        fixed_headers["anthropic-workspace-id"] = workspace_id
+
     def post(path, headers, body):
         require(path == "/v1/messages" and headers == {"anthropic-version": "2026-10-21"}
                 and "tools" not in body and body.get("stream") is False,
                 "unexpected model endpoint or features")
-        return send("api.anthropic.com", "POST", path,
-                    {**headers, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}, body)
+        return send("api.anthropic.com", "POST", path, {**headers, **fixed_headers}, body)
     return post

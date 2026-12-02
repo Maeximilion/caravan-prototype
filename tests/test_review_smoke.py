@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 import tempfile
 import unittest
@@ -7,8 +8,8 @@ from unittest.mock import patch
 from automation import review
 from automation.review_adapters import PrivateLedger
 from automation.review_attempt import snapshot
-from automation.review_smoke import StageFiles, dispatch_identity, execute, subject_from_github
-from automation.review_transport import IDENTITY_QUERY
+from automation.review_smoke import StageFiles, dispatch_identity, execute, main, subject_from_github
+from automation.review_transport import IDENTITY_QUERY, messages_transport
 from test_review_attempt import Fixture
 
 
@@ -47,10 +48,123 @@ class OwnerSmokeTests(unittest.TestCase):
             services = {
                 "prepare": {"current": current}, "identity": {"publisher": publisher},
                 "reserve": {"ledger": self.ledger}, "refresh": {"current": current},
-                "infer": {"provider": f.model, "read": f.api.__getitem__},
+                "infer": {"provider_for": lambda workspace_id: f.model, "read": f.api.__getitem__},
                 "settle": {"ledger": self.ledger}, "publish": {"current": current, "publisher": publisher}
             }[stage]
             execute(stage, files=self.files, config=f.config, clock=self.clock, **services)
+
+    def pin_workspace(self, workspace_id):
+        self.f.config["anthropic_workspace_digest"] = review.digest(workspace_id)
+        self.record["anthropic_workspace_id"] = workspace_id
+        self.record["config_digest"] = review.digest(self.f.config)
+
+    def test_workspace_header_from_smoke_entrypoint(self):
+        workspace_id = "wrkspc_SyntheticApproved12345"
+        now = datetime.now(timezone.utc)
+        self.clock = lambda: now
+        self.record.update(valid_from=(now - timedelta(minutes=1)).isoformat(),
+                           valid_until=(now + timedelta(minutes=1)).isoformat())
+        self.f.api["git/ref/heads/main"] = {"object": {"sha": self.f.base}}
+        sent_headers = []
+
+        def send(host, method, path, headers, body):
+            self.assertEqual((host, method, path), ("api.anthropic.com", "POST", "/v1/messages"))
+            sent_headers.append(headers)
+            return self.f.model(path, headers, body)
+
+        env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REPOSITORY=review.REPOSITORY,
+                   GITHUB_WORKFLOW_REF=review.REPOSITORY + "/.github/workflows/review-smoke.yml@refs/heads/main",
+                   GITHUB_REF="refs/heads/main", GITHUB_ACTOR=review.OWNER, GITHUB_TRIGGERING_ACTOR=review.OWNER,
+                   GITHUB_SHA=self.f.base, PR_NUMBER="7", GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="1",
+                   ANTHROPIC_API_KEY="fixture-key")
+        identifiers = []
+        for workspace in (None, workspace_id):
+            with self.subTest(pinned=workspace is not None), tempfile.TemporaryDirectory() as directory:
+                self.files = StageFiles(Path(directory) / "caravan-review-1-1")
+                if workspace is not None:
+                    self.pin_workspace(workspace)
+                self.f.entries.clear()
+                self.run_stages("prepare", "identity", "reserve", "refresh")
+                with (patch("automation.review_smoke.os") as process_os,
+                      patch("automation.review_smoke.read_policy", return_value=self.f.config),
+                      patch("automation.review_smoke.json_request", side_effect=lambda *args: self.f.api[
+                          args[2].removeprefix(f"/repos/{review.REPOSITORY}/")]),
+                      patch("automation.review_smoke.messages_transport",
+                            side_effect=partial(messages_transport, send=send))):
+                    process_os.environ = dict(env, RUNNER_TEMP=directory)
+                    main(["infer"])
+                receipt = self.files.get("response")
+                identifiers.append(receipt["fingerprint"])
+                self.assertEqual(sent_headers[-1].get("anthropic-workspace-id"), workspace)
+                self.assertNotIn(workspace_id, str(receipt))
+        self.assertEqual(len(sent_headers), 2)
+        self.assertNotEqual(*identifiers)
+
+    def test_workspace_pin_must_match_private_approval_before_reserve(self):
+        approved = "wrkspc_SyntheticApproved12345"
+        f = self.f
+        for expected, supplied, message in (
+                (None, approved, "workspace"),
+                ("bad-digest", approved, "workspace"),
+                (review.digest(approved), None, "workspace"),
+                (review.digest(approved), "wrkspc_WrongWorkspace123456", "workspace"),
+                (review.digest(approved + "\n"), approved + "\n", "workspace")):
+            with self.subTest(expected=expected, supplied=supplied), tempfile.TemporaryDirectory() as directory:
+                self.files = StageFiles(Path(directory))
+                if expected is None:
+                    f.config.pop("anthropic_workspace_digest", None)
+                else:
+                    f.config["anthropic_workspace_digest"] = expected
+                self.record["config_digest"] = review.digest(f.config)
+                if supplied is not None:
+                    self.record["anthropic_workspace_id"] = supplied
+                else:
+                    self.record.pop("anthropic_workspace_id", None)
+                with self.assertRaisesRegex(ValueError, message):
+                    self.run_stages("prepare", "identity", "reserve")
+        self.assertEqual((f.entries, f.model_calls), ({}, 0))
+
+    def test_workspace_cannot_switch_after_prepare(self):
+        self.pin_workspace("wrkspc_SyntheticApproved12345")
+        self.run_stages("prepare", "identity")
+        self.pin_workspace("wrkspc_WrongWorkspace123456")
+        with self.assertRaisesRegex(ValueError, "workspace changed after preparation"):
+            self.run_stages("reserve")
+        self.assertFalse(self.f.entries)
+
+    def test_workspace_cannot_switch_after_reserve(self):
+        f = self.f
+        self.pin_workspace("wrkspc_SyntheticApproved12345")
+        f.api["git/ref/heads/main"] = {"object": {"sha": f.base}}
+        self.run_stages("prepare", "identity", "reserve", "refresh")
+        self.record["anthropic_workspace_id"] = "wrkspc_WrongWorkspace123456"
+        (self.files.path / "approval").unlink()
+        self.files.put("approval", self.record)
+        with self.assertRaisesRegex(ValueError, "private approval workspace mismatch"):
+            self.run_stages("infer")
+        self.pin_workspace("wrkspc_WrongWorkspace123456")
+        (self.files.path / "approval").unlink()
+        self.files.put("approval", self.record)
+        with self.assertRaisesRegex(ValueError, "workspace changed after preparation"):
+            self.run_stages("infer")
+        self.assertEqual(f.model_calls, 0)
+        self.assertIsNone(next(iter(f.entries.values()))["actual"])
+
+    def test_workspace_transport_rejects_bad_ids_and_request_overrides(self):
+        sent = []
+
+        def send(*args):
+            sent.append(args)
+
+        for workspace_id in ("", "wrkspc_", "invalid", "wrkspc_a\r\nInjected", 123):
+            with self.subTest(workspace_id=workspace_id), self.assertRaisesRegex(ValueError, "workspace"):
+                messages_transport("fixture-key", workspace_id=workspace_id, send=send)
+        post = messages_transport("fixture-key", workspace_id="wrkspc_SyntheticApproved12345", send=send)
+        for header in ("anthropic-workspace-id", "Anthropic-Workspace-Id"):
+            with self.subTest(header=header), self.assertRaises(ValueError):
+                post("/v1/messages", {"anthropic-version": "2026-10-21", header: "wrkspc_WrongWorkspace123456"},
+                     {"stream": False})
+        self.assertEqual(sent, [])
 
     def test_isolated_stages_and_duplicate_dispatch(self):
         self.f.api["git/ref/heads/main"] = {"object": {"sha": self.f.base}}

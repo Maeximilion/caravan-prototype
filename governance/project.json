@@ -25,5 +25,48 @@
       "https://docs.github.com/en/rest/issues/labels"
     ]
   },
-  "evidence": {}
+  "evidence": {
+    "MMO-G00-01": {
+      "accepted": {
+        "date": "2026-12-02",
+        "reference": "https://github.com/Maeximilion/caravan-prototype/issues/1"
+      }
+    },
+    "MMO-G00-02": {
+      "accepted": {
+        "date": "2026-12-02",
+        "reference": "https://github.com/Maeximilion/caravan-prototype/issues/2"
+      }
+    },
+    "MMO-G00-03": {
+      "accepted": {
+        "date": "2026-12-02",
+        "reference": "https://github.com/Maeximilion/caravan-prototype/issues/3"
+      }
+    },
+    "MMO-G00-04": {
+      "accepted": {
+        "date": "2026-12-02",
+        "reference": "https://github.com/Maeximilion/caravan-prototype/issues/4"
+      }
+    },
+    "MMO-G00-05": {
+      "accepted": {
+        "date": "2026-12-02",
+        "reference": "https://github.com/Maeximilion/caravan-prototype/issues/5"
+      }
+    },
+    "MMO-G00-06": {
+      "accepted": {
+        "date": "2026-12-02",
+        "reference": "https://github.com/Maeximilion/caravan-prototype/issues/6"
+      }
+    },
+    "MMO-G00-07": {
+      "accepted": {
+        "date": "2026-12-02",
+        "reference": "https://github.com/Maeximilion/caravan-prototype/issues/7"
+      }
+    }
+  }
 }

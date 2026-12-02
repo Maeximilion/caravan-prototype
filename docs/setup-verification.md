@@ -1,6 +1,6 @@
 # Repository setup evidence
 
-This is the public infrastructure record for the owner-authorized repository bootstrap. Product acceptance for G00 and the minimum-spec PC remain open. No gameplay or engine milestone was started.
+This is the public infrastructure record for the owner-authorized repository bootstrap. The owner accepted G00 on 2 December 2026 and deferred the lower-spec hardware decision to release. G01 is active and G02 awaits a separate decision. [Acceptance record](https://github.com/Maeximilion/caravan-prototype/issues/7)
 
 ## Repository, project and branch
 

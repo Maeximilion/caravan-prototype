@@ -1,8 +1,8 @@
 # Caravan Prototype
 
-An independent PC MMORPG in early development. Traders, Hunters and Thieves meet on the same roads as explorers and players hunting monsters. Two compact settlements, one main road and an alternate route form the first planned region.
+An independent PC MMORPG in early development. Traders, Hunters and Thieves meet on the same roads as explorers and players hunting monsters. In the planned China region, Huayin, Huazhou and Chang’an send and receive cargo on one main road. Longer routes let players avoid a risky stretch.
 
-The initial deliverable is a closed multiplayer prototype. Repository setup is the active phase. The first technical milestone will connect two clients to a server. Combat and persistent characters precede the first complete trade run.
+The owner accepted the scope of the closed multiplayer prototype on 2 December 2026. Repository setup is the active phase. [Planning decision](https://github.com/Maeximilion/caravan-prototype/issues/7) The first technical milestone will connect two clients to a server. Combat and persistent characters precede the first complete trade run.
 
 - [Game brief and open-world jobs](docs/game.md)
 - [Development sequence](docs/roadmap.md) and [maintainer project board](https://github.com/users/Maeximilion/projects/6)

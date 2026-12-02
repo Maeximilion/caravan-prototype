@@ -103,6 +103,9 @@ class Fixture:
         self.model_calls += 1
         assert list(self.entries.values())[0]["actual"] is None
         assert path == "/v1/messages" and "tools" not in body
+        assert (body["service_tier"], body["speed"], body["inference_geo"]) == ("standard_only", "standard", "global")
+        format_spec = body["output_config"]["format"]
+        assert format_spec["type"] == "json_schema" and format_spec["schema"]["additionalProperties"] is False
         if self.timeout:
             raise TimeoutError("fixture")
         output = {"schema_version": 1, "complete": True, "summary": "Mock", "coverage": [self.path],

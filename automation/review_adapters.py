@@ -92,12 +92,27 @@ PROMPT = (
 )
 
 
+def result_schema():
+    def obj(fields):
+        return {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
+    text = {"type": "string"}
+    texts = {"type": "array", "items": text}
+    finding = obj({"severity": {"enum": ["P0", "P1", "P2"], **text},
+                   "title": text, "path": text, "line": {"type": "integer"},
+                   "side": {"enum": ["LEFT", "RIGHT"], **text}, "scenario": text,
+                   "impact": text, "expected_behavior": text})
+    return obj({"schema_version": {"type": "integer", "enum": [1]}, "complete": {"type": "boolean"},
+                "summary": text, "coverage": texts, "limitations": texts, "findings": {"type": "array", "items": finding}})
+
+
 def ask_messages(post, model, input_bound, output_limit, manifest, allowed_lines):
     """Caller must already own the committed reservation. Unknown responses retain it."""
     integer(input_bound, minimum=1)
     integer(output_limit, minimum=1)
     require(isinstance(model, str) and model.strip(), "approved model unavailable")
     body = {"model": model, "max_tokens": output_limit, "stream": False, "system": PROMPT,
+            "service_tier": "standard_only", "speed": "standard", "inference_geo": "global",
+            "output_config": {"format": {"type": "json_schema", "schema": result_schema()}},
             "messages": [{"role": "user", "content": json.dumps(manifest, ensure_ascii=False)}]}
     response = post("/v1/messages", {"anthropic-version": "2026-10-21"}, body)
     require(response["type"] == "message" and response["role"] == "assistant"

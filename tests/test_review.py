@@ -26,6 +26,13 @@ class PreparationTests(unittest.TestCase):
             "actions/workflows/pr-validation.yml": {"id": 41, "path": review.WORKFLOW,
                                                    "state": "active"},
             "pulls/7": self.pr, "git/ref/heads/main": {"object": {"sha": self.base}},
+            "actions/runs/101/attempts/1/jobs?per_page=100": {
+                "total_count": 2,
+                "jobs": [
+                    {"name": name, "status": "completed", "conclusion": "success", "head_sha": self.head}
+                    for name in ("policy-check", "automation-tests")
+                ],
+            },
             "pulls/7/files?per_page=100&page=1": [
                 {"status": "renamed", "previous_filename": "old.txt", "filename": "new.txt"}],
         }
@@ -39,6 +46,7 @@ class PreparationTests(unittest.TestCase):
         self.event["workflow_run"]["artifacts_url"] = "unused"
         result = self.prepare()
         self.assertEqual(self.calls, [["new.txt", "old.txt"]])
+        self.assertEqual((result["base"], result["head"]), (self.base, self.head))
         self.assertEqual((result["inference_calls"], result["state"]), (0, "action_required"))
 
     def test_fails_closed_on_wrong_trigger_or_workflow(self):
@@ -58,8 +66,34 @@ class PreparationTests(unittest.TestCase):
                      {"base": dict(self.pr["base"], ref="feature")}):
             with self.subTest(part=part), self.assertRaises(ValueError):
                 review.validate_pr(dict(self.pr, **part), 7, self.base, self.head)
+        next_head = dict(self.pr, head=dict(self.pr["head"], sha="c" * 40))
+        self.responses["pulls/7"] = next_head
+        with self.assertRaisesRegex(ValueError, "PR revision changed"):
+            self.prepare()
+        self.assertFalse(self.calls)
+        self.responses["pulls/7"] = self.pr
         self.responses["git/ref/heads/main"]["object"]["sha"] = "c" * 40
         with self.assertRaisesRegex(ValueError, "default branch changed"):
+            self.prepare()
+
+    def test_successful_workflow_needs_both_exact_successful_jobs_on_the_reviewed_head(self):
+        path = "actions/runs/101/attempts/1/jobs?per_page=100"
+        policy_job, tests_job = self.responses[path]["jobs"]
+        for reason, jobs in (
+            ("automation-tests", [policy_job]),
+            ("automation-tests", [policy_job, dict(tests_job, name="Automation-tests")]),
+            ("automation-tests", [policy_job, tests_job, tests_job]),
+            ("automation-tests", [policy_job, dict(tests_job, conclusion="skipped")]),
+            ("automation-tests", [policy_job, dict(tests_job, head_sha="c" * 40)]),
+            ("policy-check", [dict(policy_job, conclusion="failure"), tests_job]),
+        ):
+            with self.subTest(reason=reason, jobs=jobs):
+                self.responses[path] = {"total_count": len(jobs), "jobs": jobs}
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.prepare()
+                self.assertFalse(self.calls)
+        self.responses[path] = {"total_count": 2, "jobs": [policy_job]}
+        with self.assertRaisesRegex(ValueError, "inventory incomplete"):
             self.prepare()
 
     def test_api_readback_rejects_replaced_run(self):
@@ -68,7 +102,8 @@ class PreparationTests(unittest.TestCase):
             self.prepare()
 
     def test_closed_and_draft_pr_skip_only_after_identity_verification(self):
-        for change in ({"state": "closed"}, {"draft": True}):
+        del self.responses["actions/runs/101/attempts/1/jobs?per_page=100"]
+        for change in ({"state": "closed", "merged": False}, {"draft": True}):
             with self.subTest(change=change):
                 self.responses["pulls/7"] = dict(self.pr, **change)
                 self.assertEqual(self.prepare()["state"], "skipped")

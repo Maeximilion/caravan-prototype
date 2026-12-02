@@ -4,15 +4,15 @@
   "decision": "package_authorized",
   "date": "2026-12-02",
   "owner": "Maeximilion",
-  "record": "https://github.com/Maeximilion/roads-of-jade/pull/88",
+  "record": "https://github.com/Maeximilion/roads-of-jade/pull/91",
   "completed_package": {
-    "id": "MMO-G01-02",
-    "issue": 9
+    "id": "MMO-G01-03",
+    "issue": 10
   },
   "next_package": {
-    "id": "MMO-G01-03",
-    "issue": 10,
-    "scope": "Verify the issue registry, milestones and derived project board."
+    "id": "MMO-G01-04",
+    "issue": 11,
+    "scope": "Verify gate checks and current-revision review evidence."
   },
-  "previous_decision": "https://github.com/Maeximilion/roads-of-jade/blob/ba7c5d9ef6190c2c13eba5f5f4694cea994ad9ed/governance/decision.json"
+  "previous_decision": "https://github.com/Maeximilion/roads-of-jade/blob/0a3aef5214810c176a37de3696a43ecf0848bbe0/governance/decision.json"
 }

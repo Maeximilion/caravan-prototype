@@ -1,6 +1,6 @@
 {
   "owner": "Maeximilion",
-  "repository": "Maeximilion/caravan-prototype",
+  "repository": "Maeximilion/roads-of-jade",
   "number": 6,
   "id": "PVT_kwHOBYWY284BuKet",
   "active_view_number": 1,
@@ -13,7 +13,7 @@
   ],
   "roadmap_date_fields": ["Start date", "Target date"],
   "built_in": {
-    "auto_add": {"repository": "Maeximilion/caravan-prototype", "filter": "is:issue"},
+    "auto_add": {"repository": "Maeximilion/roads-of-jade", "filter": "is:issue"},
     "disabled": ["Auto-close issue", "Item closed", "Pull request merged", "Pull request linked to issue", "Item added to project"]
   },
   "credentials": {
@@ -25,5 +25,48 @@
       "https://docs.github.com/en/rest/issues/labels"
     ]
   },
-  "evidence": {}
+  "evidence": {
+    "MMO-G00-01": {
+      "accepted": {
+        "date": "2026-12-02",
+        "reference": "https://github.com/Maeximilion/roads-of-jade/issues/1"
+      }
+    },
+    "MMO-G00-02": {
+      "accepted": {
+        "date": "2026-12-02",
+        "reference": "https://github.com/Maeximilion/roads-of-jade/issues/2"
+      }
+    },
+    "MMO-G00-03": {
+      "accepted": {
+        "date": "2026-12-02",
+        "reference": "https://github.com/Maeximilion/roads-of-jade/issues/3"
+      }
+    },
+    "MMO-G00-04": {
+      "accepted": {
+        "date": "2026-12-02",
+        "reference": "https://github.com/Maeximilion/roads-of-jade/issues/4"
+      }
+    },
+    "MMO-G00-05": {
+      "accepted": {
+        "date": "2026-12-02",
+        "reference": "https://github.com/Maeximilion/roads-of-jade/issues/5"
+      }
+    },
+    "MMO-G00-06": {
+      "accepted": {
+        "date": "2026-12-02",
+        "reference": "https://github.com/Maeximilion/roads-of-jade/issues/6"
+      }
+    },
+    "MMO-G00-07": {
+      "accepted": {
+        "date": "2026-12-02",
+        "reference": "https://github.com/Maeximilion/roads-of-jade/issues/7"
+      }
+    }
+  }
 }

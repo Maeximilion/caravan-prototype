@@ -65,6 +65,70 @@ class OwnerSmokeTests(unittest.TestCase):
         self.record["anthropic_workspace_id"] = workspace_id
         self.record["config_digest"] = review.digest(self.f.config)
 
+    def standing(self):
+        self.f.api["git/ref/heads/main"] = {"object": {"sha": self.f.base}}
+        for field in ("pr", "base", "head"):
+            del self.record[field]
+        self.record.update(scope="eligible-prs", maximum_review_microusd=2_250_000)
+        self.f.api["pulls/7/reviews/1/comments" + self.f.page] = []
+
+    def ledger_stage(self, name):
+        return execute(name, files=self.files, config=self.f.config, clock=self.clock,
+                       ledger=self.ledger, automatic=True)
+
+    def test_pilot_opens_standing_grant_only_after_github_readback_and_settlement(self):
+        self.standing()
+        self.run_stages("prepare")
+        self.assertTrue(self.ledger_stage("authorize"))
+        self.run_stages("identity", "reserve", "refresh", "infer", "settle")
+        original = self.files.get("packet")
+        fresh_head = dict(original, identifier="c" * 64, manifest={**original["manifest"], "head": "e" * 40})
+        with patch.object(self.files, "get", return_value=fresh_head):
+            self.assertFalse(self.ledger_stage("authorize"))
+        with self.assertRaises(FileNotFoundError):
+            self.ledger_stage("record-pilot")
+        self.run_stages("publish")
+        self.ledger_stage("record-pilot")
+        self.ledger_stage("record-pilot")
+        self.assertTrue(self.f.entries[original["identifier"]]["published"])
+        with patch.object(self.files, "get", return_value=fresh_head):
+            self.assertTrue(self.ledger_stage("authorize"))
+        with patch.object(self.files, "get", return_value={**original, "identifier": "f" * 64}):
+            self.assertFalse(self.ledger_stage("authorize"))
+        self.assertEqual(self.f.model_calls, 1)
+
+    def test_standing_claim_is_rechecked_inside_the_budget_write(self):
+        self.standing()
+        self.run_stages("prepare", "identity")
+        self.assertTrue(self.ledger_stage("authorize"))
+        self.f.entries["a" * 64] = {"pilot_grant": review.digest(self.record), "actual": None,
+                                    "maximum": 100, "month": "2026-12", "price_version": "test"}
+        with self.assertRaisesRegex(ValueError, "pilot"):
+            self.ledger_stage("reserve")
+        self.assertEqual(self.f.model_calls, 0)
+
+    def test_automatic_work_rejects_revision_only_grant_and_excess_cost(self):
+        self.run_stages("prepare", "identity")
+        self.assertFalse(self.ledger_stage("authorize"))
+        with self.assertRaisesRegex(ValueError, "not authorized"):
+            self.ledger_stage("reserve")
+        self.standing()
+        self.f.config["input_price_per_million_microusd"] = 20_000_000_000
+        self.record["config_digest"] = review.digest(self.f.config)
+        with self.assertRaisesRegex(ValueError, "per-review"):
+            self.ledger_stage("reserve")
+        self.assertEqual(self.f.entries, {})
+
+    def test_missing_inline_readback_does_not_confirm_the_pilot(self):
+        self.standing()
+        self.run_stages("prepare", "identity", "reserve", "refresh", "infer", "settle")
+        self.f.api["pulls/7/reviews/1/comments" + self.f.page] = [
+            {"id": 8, "user": {"node_id": "unrelated"}, "commit_id": self.f.head}]
+        with self.assertRaisesRegex(ValueError, "inline"):
+            self.run_stages("publish")
+        with self.assertRaises(FileNotFoundError):
+            self.ledger_stage("record-pilot")
+
     def test_workspace_header_from_smoke_entrypoint(self):
         workspace_id = "wrkspc_SyntheticApproved12345"
         now = datetime.now(timezone.utc)

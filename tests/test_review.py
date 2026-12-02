@@ -223,7 +223,8 @@ class PreparationTests(unittest.TestCase):
 
     def test_rejects_policy_escalation_or_denied_gate(self):
         policy = review.read_policy("review-policy.json")
-        self.assertIn("awaits", review.inspect_policy(policy))
+        self.assertIn("configured", review.inspect_policy(policy))
+        self.assertIn("awaits", review.inspect_policy(dict(policy, mode="metadata-only")))
         with self.assertRaises(ValueError):
             review.inspect_policy(dict(policy, mode="live"))
         def denied(pr, paths):

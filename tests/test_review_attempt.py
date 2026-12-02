@@ -8,7 +8,7 @@ import unittest
 from automation import review
 from automation.gate import GATES, authorize, linked_issue
 from automation.review_adapters import PrivateLedger
-from automation.review_attempt import reserve_attempt, run_attempt, snapshot
+from automation.review_attempt import reserve_attempt, resolve_ledger_host, run_attempt, snapshot
 from automation.review_budget import maximum_cost
 from automation.review_collect import anchors
 from automation.review_transport import github_transport, messages_transport
@@ -45,7 +45,7 @@ class Fixture:
         self.posts, self.model_calls = [], 0
         self.conflict = False
         self.timeout = False
-        self.config = dict(review.read_policy("review-policy.json"), mode="approved-inference",
+        self.config = dict(review.read_policy("review-policy.json"), mode="approved-inference", include_changed_text=False,
                            approved_model="fixture", ledger_host=self.host, pool="one",
                            approved_price_version="fixture-rate", input_token_bound=200,
                            verified_model_context_tokens=200,
@@ -54,6 +54,8 @@ class Fixture:
                            approved_paths=[self.path], publisher_id="independent",
                            bounded_account_evidence="fixture", isolation_evidence="fixture",
                            absolute_input_bound_evidence="fixture")
+
+        self.config.pop("anthropic_workspace_digest", None)
 
     def ledger_api(self, method, path, body):
         root = f"repos/{self.host}"
@@ -101,6 +103,9 @@ class Fixture:
         self.model_calls += 1
         assert list(self.entries.values())[0]["actual"] is None
         assert path == "/v1/messages" and "tools" not in body
+        assert (body["service_tier"], body["speed"], body["inference_geo"]) == ("standard_only", "standard", "global")
+        format_spec = body["output_config"]["format"]
+        assert format_spec["type"] == "json_schema" and format_spec["schema"]["additionalProperties"] is False
         if self.timeout:
             raise TimeoutError("fixture")
         output = {"schema_version": 1, "complete": True, "summary": "Mock", "coverage": [self.path],
@@ -133,6 +138,25 @@ class Fixture:
 
 
 class ReviewAttemptTests(unittest.TestCase):
+    def test_private_host_digest_and_changed_text_with_trusted_context(self):
+        f = Fixture()
+        binding = "sha256:" + review.digest(f.host)
+        self.assertEqual(resolve_ledger_host(binding, f.host), f.host)
+        for supplied in (None, "other/budget"):
+            with self.assertRaisesRegex(ValueError, "binding"):
+                resolve_ledger_host(binding, supplied)
+        # A fixed, unchanged context file is present on both revisions.
+        original = f.api[f"git/trees/{'c' * 40}?recursive=1"]["tree"][0]
+        for tree_id in ("c" * 40, "d" * 40):
+            f.api[f"git/trees/{tree_id}?recursive=1"]["tree"].append(dict(original, path="README.md"))
+        f.config.update(include_changed_text=True, approved_paths=["README.md"], ledger_host=binding)
+        packet = snapshot(f.config, lambda: (f.pr, review.digest(f.config)), f.api.__getitem__)
+        self.assertEqual(set(packet["manifest"]["text"]), {"README.md", f.path})
+        self.assertEqual(set(packet["lines"]), {f.path})
+        f.api[f"git/trees/{'d' * 40}?recursive=1"]["tree"][0]["mode"] = "120000"
+        with self.assertRaisesRegex(ValueError, "ineligible"):
+            snapshot(f.config, lambda: (f.pr, review.digest(f.config)), f.api.__getitem__)
+
     def test_isolated_transports_dispatch_only_expected_actions(self):
         sent = []
         def fake_send(host, method, path, headers, body):

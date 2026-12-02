@@ -10,6 +10,14 @@ from automation.review_collect import collect
 from automation.review_result import fingerprint
 
 
+def resolve_ledger_host(binding, supplied):
+    if binding.startswith("sha256:"):
+        require(isinstance(supplied, str) and binding == "sha256:" + digest(supplied),
+                "private budget host differs from its trusted binding")
+        return supplied
+    return binding
+
+
 def validate_config(config):
     require(config.get("mode") == "approved-inference"
             and all(config.get(k) for k in ("approved_model", "pool", "ledger_host", "publisher_id",
@@ -37,7 +45,8 @@ def snapshot(config, subject, read):
     require(pr["user"]["node_id"] and pr["user"]["node_id"] != config["publisher_id"],
             "independent publisher required before reservation")
     manifest, lines = collect(pr, read, approved_paths=config["approved_paths"],
-                              max_bytes=config["max_bytes"], publisher_id=config["publisher_id"])
+                              max_bytes=config["max_bytes"], publisher_id=config["publisher_id"],
+                              include_changed_text=config.get("include_changed_text") is True)
     identifier = fingerprint(repository=REPOSITORY, number=pr["number"], base=manifest["base"],
                              head=manifest["head"], policy=trusted_config_digest,
                              prompt=digest(PROMPT), manifest=digest(manifest), model=config["approved_model"])
@@ -45,8 +54,23 @@ def snapshot(config, subject, read):
             "lines": lines, "identifier": identifier}
 
 
-def reserve_attempt(config, packet, private_ledger, clock):
-    require(private_ledger.pool == config["pool"] and private_ledger.host == config["ledger_host"],
+def standing_eligible(entries, packet, grant):
+    revision = [packet["number"], packet["manifest"]["base"], packet["manifest"]["head"]]
+    if any(key != packet["identifier"] and entry.get("revision") == revision for key, entry in entries.items()):
+        return False
+    pilots = [(key, entry) for key, entry in entries.items() if entry.get("pilot_grant") == grant]
+    require(len(pilots) <= 1, "conflicting pilot records")
+    if not pilots:
+        return True
+    key, pilot = pilots[0]
+    return key == packet["identifier"] or (
+        pilot.get("published") is True and pilot["actual"] is not None
+        and (pilot.get("receipt") or {}).get("fingerprint") == key)
+
+
+def reserve_attempt(config, packet, private_ledger, clock, *, grant=None):
+    require(private_ledger.pool == config["pool"] and
+            private_ledger.host == resolve_ledger_host(config["ledger_host"], private_ledger.host),
             "wrong approved ledger")
     identifier = packet["identifier"]
     now = clock()
@@ -54,14 +78,22 @@ def reserve_attempt(config, packet, private_ledger, clock):
     month = now.strftime("%Y-%m")
     amount = maximum_cost(config["input_token_bound"], config["output_token_limit"],
                           config["input_price_per_million_microusd"], config["output_price_per_million_microusd"])
+    if grant is not None:
+        require(amount <= 2_250_000, "per-review authorization exceeded")
     subject_name = f"{REPOSITORY}#{packet['number']}"
     def hold(entries):
+        if grant is not None:
+            require(standing_eligible(entries, packet, grant), "pilot or revision already claimed")
         require(not any(key != identifier and e["actual"] is None and e.get("subject") == subject_name
                         for key, e in entries.items()), "another inference may still be active for this PR")
         updated = reserve(entries, identifier, expected_digest=digest(entries), month=month,
                           maximum=amount, price_version=config["approved_price_version"], cap_usd=config["max_monthly_usd"])
         if updated is not entries:
             updated[identifier]["subject"] = subject_name
+            if grant is not None:
+                updated[identifier]["revision"] = [packet["number"], packet["manifest"]["base"], packet["manifest"]["head"]]
+                if not any(e.get("pilot_grant") == grant for e in entries.values()):
+                    updated[identifier]["pilot_grant"] = grant
         return updated
     return {"fresh": private_ledger.change(hold), "month": month, "identifier": identifier}
 

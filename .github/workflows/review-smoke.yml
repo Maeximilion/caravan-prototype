@@ -55,28 +55,58 @@ jobs:
         env:
           METADATA_TOKEN: ${{ github.token }}
         run: python3 -m automation.review_smoke prepare
-      - name: Verify independent publisher identity
-        env:
-          PUBLISHER_TOKEN: ${{ secrets.REVIEW_PUBLISHER_TOKEN }}
-        run: python3 -m automation.review_smoke identity
-      - name: Reserve the maximum in the approved private pool
+      - name: Verify approval in the private ledger
+        id: authorization
         env:
           LEDGER_TOKEN: ${{ secrets.REVIEW_LEDGER_TOKEN }}
+          REVIEW_LEDGER_HOST: ${{ secrets.REVIEW_LEDGER_HOST }}
+        run: python3 -m automation.review_smoke authorize
+      - name: Mint a repository-scoped publisher token
+        if: steps.authorization.outputs.proceed == 'true'
+        id: publisher
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: '6032961'
+          private-key: ${{ secrets.REVIEW_PUBLISHER_PRIVATE_KEY }}
+          owner: Maeximilion
+          repositories: roads-of-jade
+          permission-pull-requests: write
+      - name: Verify independent publisher identity
+        if: steps.authorization.outputs.proceed == 'true'
+        env:
+          PUBLISHER_TOKEN: ${{ steps.publisher.outputs.token }}
+        run: python3 -m automation.review_smoke identity
+      - name: Reserve the maximum in the approved private pool
+        if: steps.authorization.outputs.proceed == 'true'
+        env:
+          LEDGER_TOKEN: ${{ secrets.REVIEW_LEDGER_TOKEN }}
+          REVIEW_LEDGER_HOST: ${{ secrets.REVIEW_LEDGER_HOST }}
         run: python3 -m automation.review_smoke reserve
       - name: Revalidate the complete review subject
+        if: steps.authorization.outputs.proceed == 'true'
         env:
           METADATA_TOKEN: ${{ github.token }}
         run: python3 -m automation.review_smoke refresh
       - name: Request at most one reserved review
+        if: steps.authorization.outputs.proceed == 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: python3 -m automation.review_smoke infer
       - name: Save and settle the verified receipt
+        if: steps.authorization.outputs.proceed == 'true'
         env:
           LEDGER_TOKEN: ${{ secrets.REVIEW_LEDGER_TOKEN }}
+          REVIEW_LEDGER_HOST: ${{ secrets.REVIEW_LEDGER_HOST }}
         run: python3 -m automation.review_smoke settle
       - name: Publish the current COMMENT review
+        if: steps.authorization.outputs.proceed == 'true'
         env:
           METADATA_TOKEN: ${{ github.token }}
-          PUBLISHER_TOKEN: ${{ secrets.REVIEW_PUBLISHER_TOKEN }}
+          PUBLISHER_TOKEN: ${{ steps.publisher.outputs.token }}
         run: python3 -m automation.review_smoke publish
+      - name: Record verified pilot in the private ledger
+        if: steps.authorization.outputs.proceed == 'true'
+        env:
+          LEDGER_TOKEN: ${{ secrets.REVIEW_LEDGER_TOKEN }}
+          REVIEW_LEDGER_HOST: ${{ secrets.REVIEW_LEDGER_HOST }}
+        run: python3 -m automation.review_smoke record-pilot

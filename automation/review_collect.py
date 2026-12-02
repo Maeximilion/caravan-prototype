@@ -106,8 +106,8 @@ def anchors(before, after, patch):
     return positions
 
 
-def collect(pr, fetch, *, approved_paths, max_bytes, publisher_id=None):
-    """approved_paths is the trusted allowlist of changed files AND required contract/caller context."""
+def collect(pr, fetch, *, approved_paths, max_bytes, publisher_id=None, include_changed_text=False):
+    """Include trusted context and, when authorized, verified changed text from the public repository."""
     number, base, head = pr["number"], pr["base"]["sha"], pr["head"]["sha"]
     require(type(number) is int and number > 0 and SHA.fullmatch(base) and SHA.fullmatch(head),
             "invalid source revision")
@@ -119,7 +119,10 @@ def collect(pr, fetch, *, approved_paths, max_bytes, publisher_id=None):
     files = pages(fetch, f"pulls/{number}/files", key="filename", expected=pr["changed_files"])
     reported = {item["filename"] for item in files}
     reported.update(item["previous_filename"] for item in files if item["status"] == "renamed")
-    require(changed == reported and changed and changed <= set(approved_paths),
+    approved_paths = set(approved_paths)
+    if include_changed_text:
+        approved_paths.update(changed)
+    require(changed == reported and changed and changed <= approved_paths,
             "trusted path scope or changed-file metadata is incomplete")
 
     texts, room = {}, max_bytes

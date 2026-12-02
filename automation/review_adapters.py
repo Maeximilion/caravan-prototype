@@ -92,12 +92,27 @@ PROMPT = (
 )
 
 
+def result_schema():
+    def obj(fields):
+        return {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
+    text = {"type": "string"}
+    texts = {"type": "array", "items": text}
+    finding = obj({"severity": {"enum": ["P0", "P1", "P2"], **text},
+                   "title": text, "path": text, "line": {"type": "integer"},
+                   "side": {"enum": ["LEFT", "RIGHT"], **text}, "scenario": text,
+                   "impact": text, "expected_behavior": text})
+    return obj({"schema_version": {"type": "integer", "enum": [1]}, "complete": {"type": "boolean"},
+                "summary": text, "coverage": texts, "limitations": texts, "findings": {"type": "array", "items": finding}})
+
+
 def ask_messages(post, model, input_bound, output_limit, manifest, allowed_lines):
     """Caller must already own the committed reservation. Unknown responses retain it."""
     integer(input_bound, minimum=1)
     integer(output_limit, minimum=1)
     require(isinstance(model, str) and model.strip(), "approved model unavailable")
     body = {"model": model, "max_tokens": output_limit, "stream": False, "system": PROMPT,
+            "service_tier": "standard_only", "speed": "standard", "inference_geo": "global",
+            "output_config": {"format": {"type": "json_schema", "schema": result_schema()}},
             "messages": [{"role": "user", "content": json.dumps(manifest, ensure_ascii=False)}]}
     response = post("/v1/messages", {"anthropic-version": "2026-10-21"}, body)
     require(response["type"] == "message" and response["role"] == "assistant"
@@ -139,6 +154,33 @@ def quoted(text):
     return "<pre>" + safe + "</pre>"
 
 
+def verify_publication(request, packet, receipt, publisher_id):
+    """Read back the committed review, its inline findings, and the current summary."""
+    number, head, identifier = packet["number"], packet["manifest"]["head"], packet["identifier"]
+    def read(path):
+        return request("GET", f"repos/{REPOSITORY}/{path}", None)
+    marker = f"<!-- caravan-review:{identifier} -->\n"
+    reviews = [r for r in pages(read, f"pulls/{number}/reviews", key="id")
+               if r["user"]["node_id"] == publisher_id and r["commit_id"] == head
+               and r["state"] == "COMMENTED" and (r["body"] or "").startswith(marker)]
+    require(len(reviews) == 1, "published review not confirmed on GitHub")
+    review = reviews[0]
+    # The PR-wide endpoint includes line and side. The review-specific one can omit both.
+    comments = [c for c in pages(read, f"pulls/{number}/comments", key="id")
+                if c.get("pull_request_review_id") == review["id"] and not c.get("in_reply_to_id")]
+    expected = sorted((f["path"], f["side"], f["line"], finding_body(f)) for f in receipt["output"]["findings"])
+    require(all(c["user"]["node_id"] == publisher_id and c["commit_id"] == head for c in comments)
+            and sorted((c["path"], c["side"], c["line"], c["body"]) for c in comments) == expected,
+            "published inline findings do not match the reviewed diff")
+    summary = "<!-- caravan-review:summary -->\n" + review["body"]
+    require(any(c["user"]["node_id"] == publisher_id and c["body"] == summary
+                for c in pages(read, f"issues/{number}/comments", key="id")), "summary not confirmed on GitHub")
+
+
+def finding_body(finding):
+    return quoted("\n".join(finding[k] for k in ("severity", "title", "scenario", "impact", "expected_behavior")))
+
+
 def publish(request, *, number, base, head, fingerprint, author_id, publisher_id,
             output, allowed_lines, evidence, still_current):
     require(type(number) is int and number > 0 and SHA.fullmatch(base) and SHA.fullmatch(head)
@@ -166,9 +208,7 @@ def publish(request, *, number, base, head, fingerprint, author_id, publisher_id
                 and (r["body"] or "").startswith(marker + "\n")]
     require(len(existing) <= 1, "duplicate authentic review records")
     if not existing:
-        inline = [{"path": f["path"], "side": f["side"], "line": f["line"],
-                   "body": quoted("\n".join(f[k] for k in ("severity", "title", "scenario", "impact",
-                                                          "expected_behavior")))}
+        inline = [{"path": f["path"], "side": f["side"], "line": f["line"], "body": finding_body(f)}
                   for f in output["findings"]]
         check_current()
         created = request("POST", f"{prefix}/pulls/{number}/reviews",

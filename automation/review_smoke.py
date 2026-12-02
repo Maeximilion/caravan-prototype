@@ -8,8 +8,11 @@ import re
 import sys
 
 from automation.review import OWNER, REPOSITORY, SHA, WORKFLOW, changed_paths, digest, read_policy, require, run_subject, validate_pr, verify_gate, verify_validation_jobs
-from automation.review_adapters import PrivateLedger
-from automation.review_attempt import infer, publish_attempt, reserve_attempt, settle_attempt, snapshot, validate_config
+from automation.review_adapters import PrivateLedger, verify_publication
+from automation.review_attempt import (
+    infer, publish_attempt, reserve_attempt, resolve_ledger_host, settle_attempt, snapshot,
+    standing_eligible, validate_config,
+)
 from automation.review_transport import (
     IDENTITY_QUERY, github_transport, json_request, messages_transport, validate_workspace_id,
 )
@@ -54,12 +57,19 @@ def validate_approval(record, packet, config, now):
     manifest = packet["manifest"]
     require(record["owner"] == OWNER and record["repository"] == REPOSITORY
             and record["pool"] == config["pool"] and record["config_digest"] == digest(config)
-            and record["pr"] == packet["number"] and record["base"] == manifest["base"]
-            and record["head"] == manifest["head"] and record["publisher_id"] == config["publisher_id"]
+            and record["publisher_id"] == config["publisher_id"]
             and record["publisher_id"] != packet["author"], "private approval subject mismatch")
+    if record.get("scope") == "eligible-prs":
+        require(not ({"pr", "base", "head"} & record.keys()) and record.get("maximum_review_microusd") == 2_250_000,
+                "ambiguous standing approval")
+    else:
+        require(record.get("scope", "revision") == "revision" and record["pr"] == packet["number"]
+                and record["base"] == manifest["base"] and record["head"] == manifest["head"],
+                "private approval subject mismatch")
     require(all(record.get(key) is True for key in ("consumer_perimeter_verified", "provider_maximum_verified",
-                                                     "auto_topup_disabled", "main_environment_verified",
+                                                     "main_environment_verified",
                                                      "publisher_independence_verified", "utc_period_verified"))
+            and (record.get("auto_topup_disabled") is True or record.get("no_payment_methods") is True)
             and type(record.get("maximum_monthly_usd")) is int and 0 < record["maximum_monthly_usd"] <= 50
             and record["maximum_monthly_usd"] == config["max_monthly_usd"], "missing provider or isolation evidence")
     for key in ("isolation_evidence", "bounded_account_evidence", "absolute_input_bound_evidence"):
@@ -90,7 +100,8 @@ class StageFiles:
         return json.loads((self.path / name).read_text(encoding="utf-8"))
 
 
-def execute(stage, *, files, config, clock, current=None, ledger=None, provider_for=None, publisher=None, read=None):
+def execute(stage, *, files, config, clock, current=None, ledger=None, provider_for=None, publisher=None, read=None,
+            automatic=False):
     validate_config(config)
     workspace_digest = config.get("anthropic_workspace_digest")
     if stage == "prepare":
@@ -99,6 +110,15 @@ def execute(stage, *, files, config, clock, current=None, ledger=None, provider_
     packet = files.get("packet")
     require(packet["anthropic_workspace_digest"] == workspace_digest, "workspace changed after preparation")
     identifier = packet["identifier"]
+    if stage == "authorize":
+        record = ledger.approval()
+        if automatic and record.get("scope") != "eligible-prs":
+            return False
+        validate_approval(record, packet, config, clock())
+        if record.get("scope") == "eligible-prs":
+            _, _, entries = ledger.snapshot()
+            return standing_eligible(entries, packet, digest(record))
+        return True
     if stage == "identity":
         response = publisher("POST", "graphql", IDENTITY_QUERY)
         require(not response.get("errors"), "independent GitHub identity unavailable")
@@ -111,9 +131,11 @@ def execute(stage, *, files, config, clock, current=None, ledger=None, provider_
     if stage == "reserve":
         require(files.get("identity") == config["publisher_id"], "publisher identity missing")
         approval = ledger.approval()
+        require(not automatic or approval.get("scope") == "eligible-prs", "automatic review is not authorized")
         validate_approval(approval, packet, config, clock())
         files.put("approval", approval)
-        files.put("held", reserve_attempt(config, packet, ledger, clock))
+        grant = digest(approval) if approval.get("scope") == "eligible-prs" else None
+        files.put("held", reserve_attempt(config, packet, ledger, clock, grant=grant))
         return
     held = files.get("held")
     if stage == "refresh":
@@ -142,6 +164,21 @@ def execute(stage, *, files, config, clock, current=None, ledger=None, provider_
         receipt = files.get("settled")
         require(receipt["fingerprint"] == identifier, "settled receipt mismatch")
         publish_attempt(config, packet, receipt, publisher, lambda: current()["identifier"])
+        if files.get("approval").get("scope") == "eligible-prs":
+            verify_publication(publisher, packet, receipt, config["publisher_id"])
+            files.put("published", identifier)
+    elif stage == "record-pilot":
+        approval = files.get("approval")
+        if approval.get("scope") == "eligible-prs":
+            require(files.get("published") == identifier, "publication proof missing")
+            def confirm(entries):
+                entry = entries[identifier]
+                if entry.get("pilot_grant") != digest(approval):
+                    return entries
+                require(entry["actual"] is not None and entry.get("receipt") == files.get("settled"),
+                        "pilot receipt or settlement missing")
+                return {**entries, identifier: {**entry, "published": True}}
+            ledger.change(confirm)
     else:
         raise ValueError("unknown stage")
 
@@ -174,8 +211,8 @@ def main(args):
         services["current"] = current
     if stage in ("identity", "publish"):
         services["publisher"] = github_transport(os.environ["PUBLISHER_TOKEN"], role="publisher", repository=REPOSITORY)
-    if stage in ("reserve", "settle"):
-        host = config["ledger_host"]
+    if stage in ("authorize", "reserve", "settle", "record-pilot"):
+        host = resolve_ledger_host(config["ledger_host"], os.environ.get("REVIEW_LEDGER_HOST"))
         transport = github_transport(os.environ["LEDGER_TOKEN"], role="ledger", repository=host)
         services["ledger"] = PrivateLedger(transport, host=host, pool=config["pool"])
     if stage == "infer":
@@ -187,7 +224,12 @@ def main(args):
             return json_request("api.github.com", "GET", f"/repos/{REPOSITORY}/{path}",
                                 {"User-Agent": "caravan-review-controller"}, None)
         services["read"] = public_read
-    execute(stage, files=files, config=config, clock=lambda: datetime.now(timezone.utc), **services)
+    result = execute(stage, files=files, config=config, clock=lambda: datetime.now(timezone.utc), **services)
+    if stage == "authorize":
+        require(type(result) is bool, "missing ledger authorization decision")
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
+            out.write(f"proceed={str(result).lower()}\n")
+        require(result, "another review already claimed the pilot or revision")
     print(f"Completed review stage {stage}.")
 
 

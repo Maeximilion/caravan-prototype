@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "gate": "G00",
+  "decision": "accepted_with_hardware_deferral",
+  "date": "2026-12-02",
+  "owner": "Maeximilion",
+  "record": "https://github.com/Maeximilion/roads-of-jade/issues/7",
+  "reviewed_plan_manifest_sha256": "7fc7dc7994613bea3cf0183ca43d4f0b73e59430157d37b840dbbae387e536b0",
+  "preparation_issues": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "accepted_scope": {
+    "delivery": "Invite-only Windows prototype for 4–8 people. The first public release and its funding need a separate decision.",
+    "world": "One China-inspired origin at launch. Huayin, Huazhou and Chang’an accept and dispatch cargo in either direction. Traders, Hunters and Thieves share the regular world. Regional weather affects gameplay only near the main road.",
+    "encounters": "Normal, Champion, Giant, Unique, Party, Party Champion and Party Giant. Stronger encounters enter with progression. Rare party variants enter later hunting areas. Reward chances and yields need playtests.",
+    "provenance": "Create original maps, city layouts, melodies and recordings or document the rights to each third-party component. Historical instrumentation and abstract route choices may inform original work.",
+    "technology": "Unreal Engine 5 with native C++ for the Windows client and authoritative dedicated server. Blueprints and data assets integrate content. Niagara and MetaSounds provide effects and audio.",
+    "effort": "490–882 personal hours through G08, or 612.5–1,102.5 hours with one 25% contingency. Re-estimate after the first town segment and encounter family."
+  },
+  "owner_amendment": {
+    "decision": "D14",
+    "deadline": "By release",
+    "scope": "Access to a weaker PC is optional for G02 and the closed prototype. Benchmark a repeatable route and combat scene on available hardware. Keep constrained profiles and measurements on actual lower-spec configurations distinct.",
+    "open_evidence": "The intended lower-spec target has no measured result. A volunteer or lab can test suitable hardware without requiring the project to buy a PC. Report measured configurations and remaining uncertainty before publishing minimum requirements.",
+    "tracking_issues": [
+      18,
+      47,
+      61,
+      78
+    ]
+  },
+  "next_gate": "G01",
+  "next_package": {
+    "issue": 9,
+    "after": "Repository layout and provenance work in #8 must be accepted and merged via #86 before this governance change is merged."
+  },
+  "limits": "G01 alone is active. G02 and the final merge remain owner decisions. Actual G00 effort was only partly recorded."
+}

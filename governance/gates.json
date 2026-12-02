@@ -2,15 +2,12 @@
   "schema_version": 1,
   "project_state": "running",
   "active_gate": "G01",
-  "completed_gates": [],
+  "completed_gates": [
+    "G00"
+  ],
   "suspended_gate": null,
   "resume_target": null,
   "eligible_issues": [
-    "MMO-G01-01"
-  ],
-  "bootstrap_exception": {
-    "date": "2026-12-01",
-    "authorized_by": "Maeximilion",
-    "scope": "Set up the complete public repository before game code. Product acceptance of G00 is pending. G02 and all gameplay implementation remain locked."
-  }
+    "MMO-G01-02"
+  ]
 }

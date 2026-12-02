@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import sys
 
-from automation.review import OWNER, REPOSITORY, SHA, WORKFLOW, changed_paths, digest, read_policy, require, run_subject, validate_pr, verify_gate
+from automation.review import OWNER, REPOSITORY, SHA, WORKFLOW, changed_paths, digest, read_policy, require, run_subject, validate_pr, verify_gate, verify_validation_jobs
 from automation.review_adapters import PrivateLedger
 from automation.review_attempt import infer, publish_attempt, reserve_attempt, settle_attempt, snapshot, validate_config
 from automation.review_transport import IDENTITY_QUERY, github_transport, json_request, messages_transport
@@ -40,12 +40,7 @@ def subject_from_github(number, base, read, config):
     event = {"action": "completed", "repository": {"full_name": REPOSITORY, "default_branch": "main"},
              "workflow_run": current}
     require(run_subject(event, workflow) == (number, base, head), "manual precheck is stale")
-    jobs = read(f"actions/runs/{int(current['id'])}/attempts/{int(current['run_attempt'])}/jobs?per_page=100")
-    require(jobs["total_count"] == len(jobs["jobs"]) <= 100, "validation job inventory incomplete")
-    for name in ("policy-check", "automation-tests"):
-        found = [j for j in jobs["jobs"] if j["name"] == name]
-        require(len(found) == 1 and found[0]["status"] == "completed" and found[0]["conclusion"] == "success",
-                "precheck skipped or failed")
+    verify_validation_jobs(current, read)
     require(read(f"contents/{WORKFLOW}?ref={base}")["sha"] == read(f"contents/{WORKFLOW}?ref={head}")["sha"],
             "owner smoke requires the verified unmodified validation workflow")
     paths = changed_paths(number, pr["changed_files"], read)

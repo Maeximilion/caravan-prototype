@@ -119,7 +119,7 @@ class OwnerSmokeTests(unittest.TestCase):
         f.api[f"actions/workflows/pr-validation.yml/runs?event=pull_request&head_sha={f.head}&per_page=100"] = {
             "total_count": 1, "workflow_runs": [run]}
         f.api["actions/runs/100"] = run
-        jobs = [{"name": n, "status": "completed", "conclusion": "success"}
+        jobs = [{"name": n, "status": "completed", "conclusion": "success", "head_sha": f.head}
                 for n in ("automation-tests", "policy-check")]
         f.api["actions/runs/100/attempts/1/jobs?per_page=100"] = {"total_count": 2, "jobs": jobs}
         for sha in (f.base, f.head):

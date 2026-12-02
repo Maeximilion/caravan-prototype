@@ -101,6 +101,17 @@ def changed_paths(number, expected_count, fetch):
     return sorted(paths)
 
 
+def verify_validation_jobs(run, fetch):
+    run_id, attempt = run["id"], run["run_attempt"]
+    jobs = fetch(f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")
+    require(jobs["total_count"] == len(jobs["jobs"]) <= 100, "validation job inventory incomplete")
+    for name in ("policy-check", "automation-tests"):
+        found = [job for job in jobs["jobs"] if job["name"] == name]
+        require(len(found) == 1 and found[0]["status"] == "completed"
+                and found[0]["conclusion"] == "success" and found[0]["head_sha"] == run["head_sha"],
+                f"{name} missing, duplicated, skipped, failed or on another head")
+
+
 def prepare_run(event, trusted_sha, fetch, check_gate):
     workflow = fetch("actions/workflows/pr-validation.yml")
     number, base, head = run_subject(event, workflow)
@@ -118,6 +129,7 @@ def prepare_run(event, trusted_sha, fetch, check_gate):
         return skipped
     require(base == trusted_sha, "validation base is stale")
     validate_pr(pr, number, base, head)
+    verify_validation_jobs(current, fetch)
     paths = changed_paths(number, pr["changed_files"], fetch)
     check_gate(pr, paths)
     latest = fetch(f"pulls/{number}")

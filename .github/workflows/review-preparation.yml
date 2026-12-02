@@ -13,7 +13,7 @@ jobs:
   prepare:
     name: Review metadata only
     if: >-
-      github.repository == 'Maeximilion/caravan-prototype' &&
+      github.repository == 'Maeximilion/roads-of-jade' &&
       github.ref == 'refs/heads/main' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success'

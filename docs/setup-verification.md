@@ -29,3 +29,47 @@ On 2 December 2026 the registry matched 84 issues in 12 milestones, with five pr
 The branch-only deployment rule is scoped to the environment `review-api`. To repeat the marker test, use a fresh disposable value under `REVIEW_BOUNDARY_SENTINEL` and remove it after testing. All publicly visible diagnostics omit its value. Actual provider keys and privileged tokens belong only in the protected environment.
 
 Review preparation, real provider prerequisites and the shared budget boundary are documented in [the review guide](review.md). No paid review has been verified. A green metadata or test run counts only for the check that produced it.
+
+## Windows toolchain
+
+Install Git for Windows and Python 3.11 or newer. Open PowerShell in a folder where you can create a checkout. Confirm that `git` and `python` resolve before cloning. The public HTTPS checkout and local checks can run without an account. [Git for Windows](https://git-scm.com/install/windows) · [Python for Windows](https://www.python.org/downloads/windows/)
+
+```powershell
+git --version
+python --version
+git clone https://github.com/Maeximilion/roads-of-jade.git
+Set-Location roads-of-jade
+git rev-parse HEAD
+git status --short --branch
+Get-Content README.md -TotalCount 1
+git config --local core.hooksPath .githooks
+git hook run pre-commit
+python -m unittest discover -s tests -p 'test_*.py'
+```
+
+The README starts with `# Roads of Jade`. A fresh checkout reports no changed files. The hook should exit successfully and the test suite should end with `OK`. If a required command is missing, install the corresponding tool and open a new PowerShell session before retrying. An editor is optional for the repository checks.
+
+### Optional Linux check in WSL
+
+With an existing Ubuntu distribution that provides `git` and `python3`, enter WSL from the Windows checkout in PowerShell using `wsl -d Ubuntu --cd "$($PWD.Path)"`. Substitute your distribution name if needed. Run these commands in the Linux shell:
+
+```sh
+git --version
+python3 --version
+git rev-parse HEAD
+python3 -m unittest discover -s tests -p 'test_*.py'
+git status --short --branch
+```
+
+### Recorded run
+
+On 2 December 2026 a fresh public HTTPS clone checked out `54232d8fadb4e6fd8afe024504187c7d95aea748`. The clone ran with Git's credential helper, configured HTTP extra headers and credential prompts disabled. PowerShell read the README, the checkout was clean before and after the checks, the pre-commit hook exited 0, and all 54 unit tests passed.
+
+| Tool | Observed on the verification machine |
+|---|---|
+| Required Windows tools | Git for Windows `2.50.0.windows.1` and Python `3.14.7` in PowerShell `7.6.9`. Both required commands resolved. |
+| Optional Windows commands | `py` `3.14.7`, `gh` `2.101.0`, `code` `1.146.0` and `winget` `1.29.380` returned versions. |
+| Commands absent from Windows `PATH` | `cl`, `cmake` and `UnrealEditor`. They are outside the repository checkout checks. |
+| Optional WSL run | Ubuntu `24.04`, Git `2.43.0`, Python `3.12.3`. The same checkout and revision passed all 54 tests under WSL and its status was clean. |
+
+Engine version, builds and performance are evaluated in the separately authorized technical spike.

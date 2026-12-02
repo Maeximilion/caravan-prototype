@@ -8,7 +8,8 @@ import unittest
 from automation import review
 from automation.gate import GATES, authorize, linked_issue
 from automation.review_adapters import PrivateLedger
-from automation.review_attempt import run_attempt
+from automation.review_attempt import reserve_attempt, run_attempt, snapshot
+from automation.review_budget import maximum_cost
 from automation.review_collect import anchors
 from automation.review_transport import github_transport, messages_transport
 
@@ -235,6 +236,75 @@ class ReviewAttemptTests(unittest.TestCase):
             with self.subTest(case=case), self.assertRaises(ValueError):
                 f.run()
             self.assertEqual((f.model_calls, f.posts), (0, []))
+
+    def test_overlapping_reservations_cannot_both_claim_the_last_budget(self):
+        f = Fixture()
+        clock = lambda: datetime(2026, 12, 1, tzinfo=timezone.utc)
+        maximum = maximum_cost(f.config["input_token_bound"], f.config["output_token_limit"],
+                               f.config["input_price_per_million_microusd"],
+                               f.config["output_price_per_million_microusd"])
+        prior = "a" * 64
+        spent = f.config["max_monthly_usd"] * 1_000_000 - maximum
+        f.entries[prior] = {"maximum": spent, "actual": spent, "month": "2026-12",
+                            "price_version": f.config["approved_price_version"]}
+        first = {"number": 7, "identifier": "b" * 64}
+        second = {"number": 8, "identifier": "c" * 64}
+        original_head = f.oid
+        expected_heads = []
+        confirmed = []
+
+        def request(method, path, body):
+            if method == "POST":
+                expected_heads.append(body["variables"]["input"]["expectedHeadOid"])
+                # Pause the first CAS before applying it so the second reads the same head.
+                if len(expected_heads) == 1:
+                    confirmed.append(reserve_attempt(f.config, second, second_ledger, clock))
+            return f.ledger_api(method, path, body)
+
+        first_ledger = PrivateLedger(request, host=f.host, pool="one")
+        second_ledger = PrivateLedger(request, host=f.host, pool="one")
+        with self.assertRaisesRegex(ValueError, "ledger write conflicted"):
+            reserve_attempt(f.config, first, first_ledger, clock)
+        self.assertEqual(expected_heads, [original_head, original_head])
+        winner = second["identifier"]
+        self.assertEqual(confirmed, [{"fresh": True, "identifier": winner, "month": "2026-12"}])
+        self.assertEqual(set(f.entries), {prior, winner})
+        self.assertEqual(f.entries[winner]["maximum"], maximum)
+        self.assertIsNone(f.entries[winner]["actual"])
+
+        committed_head = f.oid
+        self.assertNotEqual(committed_head, original_head)
+        with self.assertRaisesRegex(ValueError, "shared monthly budget exhausted"):
+            reserve_attempt(f.config, first, first_ledger, clock)
+        self.assertIs(reserve_attempt(f.config, second, second_ledger, clock)["fresh"], False)
+        self.assertEqual(f.oid, committed_head)
+        self.assertEqual(expected_heads, [original_head, original_head])
+
+    def test_lost_reservation_confirmation_does_not_authorize_recovery_dispatch(self):
+        f = Fixture()
+        clock = lambda: datetime(2026, 12, 1, tzinfo=timezone.utc)
+        packet = snapshot(f.config, lambda: (f.pr, review.digest(f.config)), f.api.__getitem__)
+        writes = []
+
+        def request(method, path, body):
+            response = f.ledger_api(method, path, body)
+            if method == "POST":
+                writes.append(response["data"]["createCommitOnBranch"]["commit"]["oid"])
+                raise TimeoutError("lost commit confirmation")
+            return response
+
+        ledger = PrivateLedger(request, host=f.host, pool="one")
+        with self.assertRaisesRegex(TimeoutError, "lost commit confirmation"):
+            reserve_attempt(f.config, packet, ledger, clock)
+        self.assertEqual(set(f.entries), {packet["identifier"]})
+        self.assertIsNone(f.entries[packet["identifier"]]["actual"])
+
+        recovered = reserve_attempt(f.config, packet, ledger, clock)
+        self.assertIs(recovered["fresh"], False)
+        with self.assertRaisesRegex(ValueError, "reservation is unresolved; never repeat inference"):
+            f.run()
+        self.assertEqual(writes, [f.oid])
+        self.assertEqual((f.model_calls, f.receipts, f.posts), (0, {}, []))
 
     def test_timeout_keeps_reservation_and_prevents_duplicate_request(self):
         f = Fixture()

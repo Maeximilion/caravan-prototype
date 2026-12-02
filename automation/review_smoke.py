@@ -13,7 +13,7 @@ from automation.review import (
 )
 from automation.review_adapters import PrivateLedger, verify_publication
 from automation.review_attempt import (
-    infer, publish_attempt, reserve_attempt, resolve_ledger_host, settle_attempt, snapshot,
+    IncompleteReview, infer, publish_attempt, reserve_attempt, resolve_ledger_host, settle_attempt, snapshot,
     standing_eligible, validate_config,
 )
 from automation.review_transport import (
@@ -211,8 +211,20 @@ def execute(stage, *, files, config, clock, current=None, ledger=None, provider_
         validate_pr(read(f"pulls/{number}"), number, manifest["base"], manifest["head"])
         require(read("git/ref/heads/main")["object"]["sha"] == manifest["base"], "base moved before dispatch")
         provider = provider_for(workspace_id)
+
+        def send(path, headers, body):
+            print("Sending the reserved provider request.", flush=True)
+            try:
+                response = provider(path, headers, body)
+            except ValueError as error:
+                if re.fullmatch(r"remote service returned HTTP [1-5][0-9]{2}", str(error)):
+                    print(f"Provider request failed: {error}. Reservation retained.", flush=True)
+                raise
+            print("Provider returned a response. Verifying usage and review.", flush=True)
+            return response
+
         files.put("dispatch-started", identifier)
-        files.put("response", infer(config, packet, held, provider, clock))
+        files.put("response", infer(config, packet, held, send, clock))
     elif stage == "settle":
         if held["fresh"]:
             ledger.save(identifier, files.get("response"))
@@ -338,6 +350,8 @@ def main(args):
 if __name__ == "__main__":
     try:
         main(sys.argv[1:])
+    except IncompleteReview as error:
+        sys.exit(f"{error} Usage settled. No publication or automatic retry.")
     except Exception as error:
         if sys.argv[1:] == ["provider-access"]:
             reason = str(error)

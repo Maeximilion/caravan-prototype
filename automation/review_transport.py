@@ -15,7 +15,9 @@ def json_request(host, method, path, headers, body, *, connect=http.client.HTTPS
     require(host in ("api.github.com", "api.anthropic.com") and path.startswith("/")
             and not path.startswith("//") and not any(ord(c) < 32 for c in path),
             "unexpected transport destination")
-    connection = connect(host, timeout=90)
+    # A full model response may take several minutes within the protected job.
+    inference = host == "api.anthropic.com" and method == "POST" and path == "/v1/messages"
+    connection = connect(host, timeout=480 if inference else 90)
     try:
         payload = json.dumps(body, separators=(",", ":"), allow_nan=False).encode() if body is not None else None
         connection.request(method, path, body=payload, headers=headers)

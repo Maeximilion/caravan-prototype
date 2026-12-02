@@ -10,6 +10,18 @@ from automation.review_collect import collect
 from automation.review_result import fingerprint
 
 
+class IncompleteReview(ValueError):
+    """A verified charge whose review cannot be published."""
+
+
+def require_publishable(receipt):
+    if "incomplete_reason" in receipt:
+        reason = receipt["incomplete_reason"]
+        require(reason in ("max_tokens", "refusal", "invalid_review"), "unknown incomplete receipt")
+        raise IncompleteReview(f"Review incomplete ({reason}).")
+    require(isinstance(receipt.get("output"), dict), "review output missing")
+
+
 def resolve_ledger_host(binding, supplied):
     if binding.startswith("sha256:"):
         require(isinstance(supplied, str) and binding == "sha256:" + digest(supplied),
@@ -102,11 +114,11 @@ def infer(config, packet, reservation, inference, clock):
     month = reservation["month"]
     require(reservation["fresh"] is True and reservation["identifier"] == packet["identifier"]
             and clock().strftime("%Y-%m") == month, "fresh reservation required for this attempt")
-    output, usage = ask_messages(inference, config["approved_model"], config["input_token_bound"],
-                                 config["output_token_limit"], packet["manifest"], packet["lines"])
+    result = ask_messages(inference, config["approved_model"], config["input_token_bound"],
+                          config["output_token_limit"], packet["manifest"], packet["lines"])
     completed_at = clock()
     require(completed_at.strftime("%Y-%m") == month, "provider billing month needs reconciliation")
-    return {"fingerprint": packet["identifier"], "output": output, "usage": usage, "month": month,
+    return {**result, "fingerprint": packet["identifier"], "month": month,
             "at": completed_at.isoformat(), "model": config["approved_model"]}
 
 
@@ -118,9 +130,11 @@ def settle_attempt(config, identifier, receipt, ledger):
              + usage["output_tokens"] * config["output_price_per_million_microusd"] + 999_999) // 1_000_000
     ledger.change(lambda entries: settle(entries, identifier, expected_digest=digest(entries),
                                           provider_month=receipt["month"], actual=costs))
+    require_publishable(receipt)
 
 
 def publish_attempt(config, packet, receipt, publisher, still_current):
+    require_publishable(receipt)
     manifest, identifier = packet["manifest"], packet["identifier"]
     evidence = {"fingerprint": identifier, "base": manifest["base"], "head": manifest["head"],
                 "repository": REPOSITORY, "pr": packet["number"], "scope": "full", "previous_review": None,

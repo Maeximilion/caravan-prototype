@@ -222,7 +222,7 @@ class ReviewAttemptTests(unittest.TestCase):
         redacted = {"type": "redacted_thinking", "data": "fixture-redacted-data"}
         for case in ("no text", "second text", "thinking after text", "tool block", "unknown block",
                      "non-object block", "malformed thinking", "malformed redaction",
-                     "wrong model", "truncated response", "output limit"):
+                     "wrong model", "unknown stop", "truncated with cache", "output limit"):
             with self.subTest(case=case):
                 f = Fixture()
 
@@ -230,8 +230,11 @@ class ReviewAttemptTests(unittest.TestCase):
                     text = response["content"][0]
                     if case == "wrong model":
                         response["model"] = "other-fixture"
-                    elif case == "truncated response":
+                    elif case == "unknown stop":
+                        response["stop_reason"] = "unknown"
+                    elif case == "truncated with cache":
                         response["stop_reason"] = "max_tokens"
+                        response["usage"]["cache_read_input_tokens"] = 4
                     elif case == "output limit":
                         response["usage"]["output_tokens"] = f.config["output_token_limit"] + 1
                     options = {
@@ -252,6 +255,30 @@ class ReviewAttemptTests(unittest.TestCase):
                 self.assertIsNone(next(iter(f.entries.values()))["actual"])
                 self.assertFalse(f.receipts)
                 self.assertFalse(f.posts)
+
+    def test_billed_invalid_reviews_are_discarded_and_never_retried(self):
+        for case in ("malformed JSON", "missing coverage", "refusal"):
+            with self.subTest(case=case):
+                f = Fixture()
+                def change(response):
+                    if case == "refusal":
+                        response["stop_reason"] = "refusal"
+                    text = response["content"][0]
+                    output = json.loads(text["text"])
+                    output.update(summary="private-invalid-review-content", coverage=[])
+                    text["text"] = "{private-invalid-review-content" if case == "malformed JSON" else json.dumps(output)
+
+                with self.assertRaisesRegex(ValueError, "Review incomplete"):
+                    f.run(change_response=change)
+                key, receipt = next(iter(f.receipts.items()))
+                self.assertEqual(receipt["incomplete_reason"], "refusal" if case == "refusal" else "invalid_review")
+                self.assertNotIn("output", receipt)
+                self.assertNotIn("private-invalid-review-content", json.dumps(receipt))
+                settled_revision = f.oid
+                with self.assertRaisesRegex(ValueError, "Review incomplete"):
+                    f.run()
+                self.assertEqual((f.entries[key]["actual"], f.oid, f.model_calls, f.posts),
+                                 (180, settled_revision, 1, []))
 
     def test_inactive_public_or_stale_ledger_denies_inference(self):
         for case in ("inactive", "public", "conflict"):

@@ -110,12 +110,19 @@ class Fixture:
     def load(self, key):
         return self.receipts.get(key)
 
-    def run(self):
+    def run(self, *, change_response=None):
         def verify():
             return self.pr, review.digest(self.config)
+
+        def infer(*args):
+            response = self.model(*args)
+            if change_response is not None:
+                change_response(response)
+            return response
+
         return run_attempt(self.config, subject=verify, read=self.api.__getitem__,
                            private_ledger=PrivateLedger(self.ledger_api, host=self.host, pool="one"),
-                           inference=self.model, publisher=self.publisher, receipts=self,
+                           inference=infer, publisher=self.publisher, receipts=self,
                            clock=lambda: datetime(2026, 12, 1, tzinfo=timezone.utc))
 
 
@@ -158,6 +165,63 @@ class ReviewAttemptTests(unittest.TestCase):
         self.assertEqual(f.run(), key)
         self.assertEqual((f.model_calls, len(f.posts)), (1, 2))
         self.assertTrue(f.receipts[key]["usage"]["response_id"] == "mock-id")
+
+    def test_messages_thinking_prefix_is_excluded_from_receipt_and_publication(self):
+        omitted = {"type": "thinking", "thinking": "", "signature": "fixture-signature"}
+        summarized = dict(omitted, thinking="fixture-thinking-summary")
+        redacted = {"type": "redacted_thinking", "data": "fixture-redacted-data"}
+        for prefix in ([omitted], [redacted], [summarized, redacted, omitted]):
+            with self.subTest(types=[block["type"] for block in prefix]):
+                f = Fixture()
+
+                def add_prefix(response):
+                    response["content"][:0] = prefix
+
+                key = f.run(change_response=add_prefix)
+                self.assertEqual(f.model_calls, 1)
+                self.assertEqual(f.receipts[key]["output"]["summary"], "Mock")
+                self.assertEqual(f.receipts[key]["usage"]["output_tokens"], 10)
+                self.assertEqual(f.entries[key]["actual"], 180)
+                self.assertEqual(len(f.posts), 2)
+                persisted = json.dumps([f.receipts, f.entries, f.posts])
+                for value in ("fixture-signature", "fixture-thinking-summary", "fixture-redacted-data"):
+                    self.assertNotIn(value, persisted)
+
+    def test_messages_invalid_content_or_billing_keeps_reservation(self):
+        thinking = {"type": "thinking", "thinking": "", "signature": "fixture-signature"}
+        redacted = {"type": "redacted_thinking", "data": "fixture-redacted-data"}
+        for case in ("no text", "second text", "thinking after text", "tool block", "unknown block",
+                     "non-object block", "malformed thinking", "malformed redaction",
+                     "wrong model", "truncated response", "output limit"):
+            with self.subTest(case=case):
+                f = Fixture()
+
+                def change(response):
+                    text = response["content"][0]
+                    if case == "wrong model":
+                        response["model"] = "other-fixture"
+                    elif case == "truncated response":
+                        response["stop_reason"] = "max_tokens"
+                    elif case == "output limit":
+                        response["usage"]["output_tokens"] = f.config["output_token_limit"] + 1
+                    options = {
+                        "no text": [thinking, redacted],
+                        "second text": [thinking, text, text],
+                        "thinking after text": [text, thinking],
+                        "tool block": [thinking, {"type": "tool_use"}, text],
+                        "unknown block": [{"type": "unknown"}, text],
+                        "non-object block": [None, text],
+                        "malformed thinking": [dict(thinking, signature=None), text],
+                        "malformed redaction": [dict(redacted, data=42), text],
+                    }
+                    response["content"] = options.get(case, [thinking, text])
+
+                with self.assertRaises(ValueError):
+                    f.run(change_response=change)
+                self.assertEqual(f.model_calls, 1)
+                self.assertIsNone(next(iter(f.entries.values()))["actual"])
+                self.assertFalse(f.receipts)
+                self.assertFalse(f.posts)
 
     def test_inactive_public_or_stale_ledger_denies_inference(self):
         for case in ("inactive", "public", "conflict"):

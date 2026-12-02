@@ -66,6 +66,8 @@ def validate(policy):
     eligible = policy["eligible_issues"]
     if not isinstance(eligible, list) or (state != "running" and eligible):
         raise ValueError("Invalid eligible issue list.")
+    if state == "running" and not eligible:
+        raise ValueError("A running gate must authorize at least one work package; suspend the gate to wait.")
     if any(not isinstance(key, str) or not re.fullmatch(rf"MMO-{active}-0[1-7]", key) for key in eligible):
         raise ValueError("Only active gate issues may be eligible.")
     if len(eligible) != len(set(eligible)):

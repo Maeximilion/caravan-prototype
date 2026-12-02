@@ -37,7 +37,8 @@ class GateTests(unittest.TestCase):
             self.check(None, ["governance/gates.json", "Source/game.cpp"], True)
         with self.assertRaises(ValueError):
             self.check(None, ["governance/gates.json"])
-        validate({**self.policy, "project_state": "running", "active_gate": "G01", "suspended_gate": None})
+        validate({**self.policy, "project_state": "running", "active_gate": "G01",
+                  "suspended_gate": None, "eligible_issues": ["MMO-G01-01"]})
         with self.assertRaises(ValueError):
             validate({**self.policy, "suspended_gate": "G02"})
 
@@ -94,6 +95,7 @@ class GateTests(unittest.TestCase):
                   "base": {"sha": "base", "repo": repo}, "head": {"sha": "head", "repo": repo}}
             rows = [{"github_issue_number": i + 1, "id": f"MMO-{g}-01", "gate": g}
                     for i, g in enumerate(GATES)]
+            rows.append({"github_issue_number": 99, "id": "MMO-G08-02", "gate": "G08"})
             current = before["active_gate"]
             if current:
                 pr["body"] = f"Closes #{GATES.index(current) + 1}"
@@ -134,7 +136,11 @@ class GateTests(unittest.TestCase):
             check(g08, accepted, decision={})
         package_decision = {"owner": "owner", "date": "2026-12-02", "decision": "package_authorized",
                             "gate": "G08", "record": "https://github.com/owner/project/issues/9"}
-        check(g08, dict(g08, eligible_issues=[]), decision=package_decision)
+        check(g08, dict(g08, eligible_issues=["MMO-G08-02"]), decision=package_decision)
+        with self.assertRaisesRegex(ValueError, "at least one"):
+            check(g08, dict(g08, eligible_issues=[]), decision=package_decision)
+        with self.assertRaisesRegex(ValueError, "at least one"):
+            check(accepted, dict(running(9), eligible_issues=[]))
         with self.assertRaises(ValueError):
             check(g08, accepted, decision=package_decision)
         bootstrap = dict(self.policy, eligible_issues=["MMO-G01-01"])

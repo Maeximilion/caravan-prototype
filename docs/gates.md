@@ -4,7 +4,7 @@ The [gate policy](../governance/gates.json) on main controls which work packages
 
 | State | Active gate | Permitted work |
 |---|---|---|
-| Running | The first unfinished gate | Listed packages in that gate |
+| Running | The first unfinished gate | At least one listed package in that gate |
 | Paused during a gate | None | An owner-authorized change to resume the suspended gate |
 | Paused after acceptance | None | An owner-authorized change to activate the immediate successor |
 | Completed | None | No further transitions |

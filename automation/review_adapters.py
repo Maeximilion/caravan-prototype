@@ -104,7 +104,18 @@ def ask_messages(post, model, input_bound, output_limit, manifest, allowed_lines
             and response["model"] == model and response["stop_reason"] == "end_turn"
             and response["id"], "response model, identity or stop reason is invalid")
     blocks, usage = response["content"], response["usage"]
-    require(len(blocks) == 1 and blocks[0]["type"] == "text", "unexpected output blocks")
+    # The single-turn review keeps only the final text, even when the model thinks first.
+    require(isinstance(blocks, list) and blocks and all(isinstance(block, dict) for block in blocks)
+            and blocks[-1].get("type") == "text", "unexpected output blocks")
+    for block in blocks[:-1]:
+        if block.get("type") == "thinking":
+            require(isinstance(block.get("thinking"), str)
+                    and isinstance(block.get("signature"), str) and block["signature"],
+                    "unexpected output blocks")
+        else:
+            require(block.get("type") == "redacted_thinking"
+                    and isinstance(block.get("data"), str) and block["data"],
+                    "unexpected output blocks")
     require(integer(usage["input_tokens"], minimum=0) <= input_bound
             and integer(usage["output_tokens"], minimum=0) <= output_limit, "usage exceeds bounds")
     for key in ("cache_creation_input_tokens", "cache_read_input_tokens"):
@@ -113,7 +124,7 @@ def ask_messages(post, model, input_bound, output_limit, manifest, allowed_lines
             and usage.get("inference_geo") in (None, "global")
             and not any((usage.get("server_tool_use") or {}).values()),
             "unexpected billing tier, region or tools")
-    text = blocks[0]["text"]
+    text = blocks[-1].get("text")
     require(isinstance(text, str) and not prohibited("model-output.txt", text.encode()),
             "unsafe or invalid model output")
     output = json.loads(text)

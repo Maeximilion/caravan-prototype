@@ -4,6 +4,8 @@ The repository is the source of truth for published work. The server and playtes
 
 ## Update the checkout
 
+For a first checkout on Windows, follow the [Windows toolchain guide](docs/setup-verification.md#windows-toolchain) and run its local checks.
+
 From a clean canonical checkout run:
 
 ```sh

@@ -1,12 +1,13 @@
 from datetime import datetime, timedelta, timezone
 from functools import partial
+import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from automation import review
-from automation.review_adapters import PrivateLedger
+from automation.review_adapters import PrivateLedger, finding_body, verify_publication
 from automation.review_attempt import snapshot
 from automation.review_smoke import StageFiles, dispatch_identity, execute, main, subject_from_github
 from automation.review_transport import IDENTITY_QUERY, github_transport, messages_transport
@@ -70,7 +71,6 @@ class OwnerSmokeTests(unittest.TestCase):
         for field in ("pr", "base", "head"):
             del self.record[field]
         self.record.update(scope="eligible-prs", maximum_review_microusd=2_250_000)
-        self.f.api["pulls/7/reviews/1/comments" + self.f.page] = []
 
     def ledger_stage(self, name):
         return execute(name, files=self.files, config=self.f.config, clock=self.clock,
@@ -121,13 +121,31 @@ class OwnerSmokeTests(unittest.TestCase):
 
     def test_missing_inline_readback_does_not_confirm_the_pilot(self):
         self.standing()
+        finding = {"path": self.f.path, "side": "RIGHT", "line": 1, "severity": "P1",
+                   "title": "Authorization", "scenario": "A guest requests a change",
+                   "impact": "The change is accepted", "expected_behavior": "Reject the change"}
+        model = self.f.model
+        def report(*args):
+            response = model(*args)
+            text = response["content"][0]
+            text["text"] = json.dumps({**json.loads(text["text"]), "findings": [finding]})
+            return response
+        self.f.model = report
         self.run_stages("prepare", "identity", "reserve", "refresh", "infer", "settle")
-        self.f.api["pulls/7/reviews/1/comments" + self.f.page] = [
-            {"id": 8, "user": {"node_id": "unrelated"}, "commit_id": self.f.head}]
         with self.assertRaisesRegex(ValueError, "inline"):
             self.run_stages("publish")
         with self.assertRaises(FileNotFoundError):
             self.ledger_stage("record-pilot")
+        packet, receipt = self.files.get("packet"), self.files.get("settled")
+        comment = {"id": 8, "user": {"node_id": "independent"}, "commit_id": self.f.head, "pull_request_review_id": 1,
+                   "path": self.f.path, "side": "RIGHT", "line": 1, "body": finding_body(finding)}
+        self.f.api["pulls/7/comments" + self.f.page] = [
+            comment, {**comment, "id": 9, "in_reply_to_id": 8, "body": "Fixed."},
+            {**comment, "id": 10, "pull_request_review_id": 2}]
+        verify_publication(self.f.publisher, packet, receipt, "independent")
+        self.f.api["pulls/7/comments" + self.f.page][0]["line"] = 2
+        with self.assertRaisesRegex(ValueError, "inline"):
+            verify_publication(self.f.publisher, packet, receipt, "independent")
 
     def test_workspace_header_from_smoke_entrypoint(self):
         workspace_id = "wrkspc_SyntheticApproved12345"

@@ -150,7 +150,9 @@ def verify_publication(request, packet, receipt, publisher_id):
                and r["state"] == "COMMENTED" and (r["body"] or "").startswith(marker)]
     require(len(reviews) == 1, "published review not confirmed on GitHub")
     review = reviews[0]
-    comments = pages(read, f"pulls/{number}/reviews/{review['id']}/comments", key="id")
+    # The PR-wide endpoint includes line and side. The review-specific one can omit both.
+    comments = [c for c in pages(read, f"pulls/{number}/comments", key="id")
+                if c.get("pull_request_review_id") == review["id"] and not c.get("in_reply_to_id")]
     expected = sorted((f["path"], f["side"], f["line"], finding_body(f)) for f in receipt["output"]["findings"])
     require(all(c["user"]["node_id"] == publisher_id and c["commit_id"] == head for c in comments)
             and sorted((c["path"], c["side"], c["line"], c["body"]) for c in comments) == expected,

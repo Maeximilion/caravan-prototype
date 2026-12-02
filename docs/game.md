@@ -12,9 +12,19 @@ The closed prototype starts in China with one playable origin and all three jobs
 
 ## China progression and the Jade Gate
 
-The initial character level cap is 80. Huazhou is recommended from level 30 and Chang’an from level 55. These recommendations describe the surrounding challenges. Characters can reach both cities and use the trade route earlier. The shared-world jobs remain available to the same playable origin. Enemy thresholds and loot rates are tuned separately.
+Early levels lead quickly to the job choice at level 30. Huazhou is recommended from 30 and Chang’an from 55. Visiting either town, watching a caravan and using the road are possible earlier. Enemy thresholds and loot rates are tuned separately.
+
+Regular character progression reaches 60 in China, 80 with Europe, 100 with Africa and 120 with Rus. After each threshold a character can earn real levels much more slowly. The combined combat advantage from these levels is bounded. An update preserves levels already earned. The release of a region controls access to its content. The overlevel curve and the combat ceiling need measurements. [Progression criteria](https://github.com/Maeximilion/roads-of-jade/issues/50) · [Simulation](https://github.com/Maeximilion/roads-of-jade/issues/52)
 
 The fourth planned city is a transfer hub at the Jade Gate (Yumen Pass), near Dunhuang, west of Chang’an. In the game's setting it will connect the Silk Road to regions and continents added through future updates. Huayin remains the sole starting city. The initial prototype covers the first three towns. No date has been set for the Jade Gate hub. UNESCO identifies the Yumen Pass of Dunhuang on the historical westbound corridor from Chang’an. [UNESCO, Chang’an–Tianshan corridor](https://whc.unesco.org/en/list/1442/)
+
+## Builds and caravans
+
+Each playable origin has its own weapon pool, researched for the region and era. Any combat class can choose heavy, intermediate or light protection. A heavily armoured mage trades spell efficiency for survival. China combines weapon mastery with a limited selection of elements. Test a shared mastery budget and mutually exclusive buffs, including swaps and reconnects. Three ranks per regular level is a candidate for testing. [China combat builds](https://github.com/Maeximilion/roads-of-jade/issues/23)
+
+Players and guilds can contract Hunters to escort a delivery. Scheduled NPC departures have gaps, and a Hunter can request a run to a chosen destination. NPC raiders can interrupt a run at irregular intervals. The encounter budget takes job experience and cargo risk into account. [Escort contracts](https://github.com/Maeximilion/roads-of-jade/issues/38) · [Full trade run](https://github.com/Maeximilion/roads-of-jade/issues/41)
+
+Thieves activate job-ranked intelligence scrolls at their hideout on a cooldown. A cheap scroll marks a broad area once and looks the same for NPC and player cargo. Better grades narrow the area, distinguish the caravan type and eventually indicate a value band. Red marks the open-ended highest band, with a second visual cue for colour accessibility. Hunters have separate danger reports for their assigned caravan and voluntary escort requests. Test expiration and ensure the client receives only the information the scroll reveals. [Thief intelligence](https://github.com/Maeximilion/roads-of-jade/issues/39) · [Visibility checks](https://github.com/Maeximilion/roads-of-jade/issues/48)
 
 ## Development and player languages
 

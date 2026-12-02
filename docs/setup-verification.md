@@ -20,6 +20,11 @@ The Actions default token is read-only. Actions cannot approve pull requests. Ac
 | Eligible issue with the same failing test | [Policy passed while the test failed](https://github.com/Maeximilion/roads-of-jade/actions/runs/46765723628). |
 | Corrected revision | [Both checks passed on `18d3998`](https://github.com/Maeximilion/roads-of-jade/actions/runs/46765936130). |
 | Hosted board reconciliation before project credential entry | [The job stopped at its credential check](https://github.com/Maeximilion/roads-of-jade/actions/runs/46766642382). Built-in auto-add and the authenticated local reconciliation are available. |
+| Hosted project write from main | [The workflow corrected one intentionally incorrect date](https://github.com/Maeximilion/roads-of-jade/actions/runs/46847673374). A direct read of the project confirmed the date was cleared. |
+| Second hosted write | [The workflow checked the same 84 packages and found zero changes](https://github.com/Maeximilion/roads-of-jade/actions/runs/46847839306). |
+| Real issue edit | [Editing #10 triggered reconciliation on main](https://github.com/Maeximilion/roads-of-jade/actions/runs/46848091814). A [second issue event](https://github.com/Maeximilion/roads-of-jade/actions/runs/46848405907) also completed with zero changes. |
+
+On 2 December 2026 the registry matched 84 issues in 12 milestones, with five project views and 203 prerequisite references. Read prerequisites from the registry. GitHub's native blocking relationships were empty at this audit. The workflow schedules the same reconciliation for 04:17 UTC daily. The first timer-triggered run with the project credential was still pending at verification. [Issue and read-back record](https://github.com/Maeximilion/roads-of-jade/issues/10)
 
 The branch-only deployment rule is scoped to the environment `review-api`. To repeat the marker test, use a fresh disposable value under `REVIEW_BOUNDARY_SENTINEL` and remove it after testing. All publicly visible diagnostics omit its value. Actual provider keys and privileged tokens belong only in the protected environment.
 

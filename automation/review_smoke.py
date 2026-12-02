@@ -1,4 +1,4 @@
-"""Owner-dispatched stages. Only the current stage's credential is supplied by Actions."""
+"""Trusted PR review stages. Actions supplies the credentials for each stage separately."""
 
 from datetime import datetime, timedelta, timezone
 import json
@@ -7,7 +7,10 @@ from pathlib import Path
 import re
 import sys
 
-from automation.review import OWNER, REPOSITORY, SHA, WORKFLOW, changed_paths, digest, read_policy, require, run_subject, validate_pr, verify_gate, verify_validation_jobs
+from automation.review import (
+    OWNER, REPOSITORY, SHA, WORKFLOW, changed_paths, digest, prepare_run, read_policy, require,
+    run_subject, validate_pr, verify_gate, verify_validation_jobs,
+)
 from automation.review_adapters import PrivateLedger, verify_publication
 from automation.review_attempt import (
     infer, publish_attempt, reserve_attempt, resolve_ledger_host, settle_attempt, snapshot,
@@ -19,35 +22,89 @@ from automation.review_transport import (
 
 
 def dispatch_identity(env):
-    require(env.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and env.get("GITHUB_REPOSITORY") == REPOSITORY
+    require(env.get("GITHUB_REPOSITORY") == REPOSITORY
             and env.get("GITHUB_WORKFLOW_REF") == f"{REPOSITORY}/.github/workflows/review-smoke.yml@refs/heads/main"
-            and env.get("GITHUB_REF") == "refs/heads/main" and env.get("GITHUB_ACTOR") == OWNER
-            and env.get("GITHUB_TRIGGERING_ACTOR") == OWNER and SHA.fullmatch(env.get("GITHUB_SHA", "")),
-            "trusted owner dispatch on current main required")
-    require(re.fullmatch(r"[1-9]\d*", env.get("PR_NUMBER", "")), "invalid PR number")
+            and env.get("GITHUB_REF") == "refs/heads/main" and SHA.fullmatch(env.get("GITHUB_SHA", "")),
+            "trusted review workflow on main required")
+    event_name = env.get("GITHUB_EVENT_NAME")
+    if event_name == "workflow_run":
+        require(not env.get("PR_NUMBER"), "workflow run must select its PR from GitHub")
+        return None
+    require(event_name == "workflow_dispatch" and env.get("GITHUB_ACTOR") == OWNER
+            and env.get("GITHUB_TRIGGERING_ACTOR") == OWNER, "trusted owner dispatch required")
+    require(re.fullmatch(r"[1-9][0-9]*", env.get("PR_NUMBER", "")), "invalid PR number")
     return int(env["PR_NUMBER"])
 
 
-def subject_from_github(number, base, read, config):
+def newest_validation(number, head, read):
+    runs = read(f"actions/workflows/pr-validation.yml/runs?event=pull_request&head_sha={head}&per_page=100")
+    require(0 < runs["total_count"] == len(runs["workflow_runs"]) <= 100,
+            "validation run inventory incomplete")
+    candidates = [r for r in runs["workflow_runs"] if any(p["number"] == number for p in r["pull_requests"])]
+    require(candidates, "no associated validation run")
+    require(all(type(r["id"]) is int and r["id"] > 0 for r in candidates), "invalid validation run IDs")
+    return max(candidates, key=lambda r: r["id"])
+
+
+def verify_validation_workflow(base, head, read):
+    original = read(f"contents/{WORKFLOW}?ref={base}")["sha"]
+    candidate = read(f"contents/{WORKFLOW}?ref={head}")["sha"]
+    require(SHA.fullmatch(original) and candidate == original,
+            "review requires the verified unmodified validation workflow")
+
+
+def automatic_metadata(wakeup, base, read):
+    gate = read_policy("gates.json")
+    registry = read_policy("issues.json")
+    verified_pr = None
+    protected_changes = False
+
+    def check_gate(pr, paths):
+        nonlocal verified_pr, protected_changes
+        verify_gate(pr, paths, gate, registry, read)
+        verified_pr = pr
+        protected_changes = any(
+            path.startswith((".github/workflows/", ".githooks/", "governance/", "automation/review", "tests/test_review"))
+            or path in ("automation/gate.py", "automation/source_check.py", "tests/test_gate.py", "tests/test_source_check.py")
+            for path in paths
+        )
+
+    report = prepare_run(wakeup, base, read, check_gate)
+    if report["state"] == "skipped":
+        return report, None
+    newest = newest_validation(report["pull_request"], report["head"], read)
+    run = wakeup["workflow_run"]
+    require((newest["id"], newest["run_attempt"]) == (run["id"], run["run_attempt"]),
+            "newer validation superseded this workflow run")
+    if protected_changes:
+        report["reason"] = "protected_review_changes"
+    else:
+        verify_validation_workflow(base, report["head"], read)
+    return report, verified_pr
+
+
+def subject_from_github(number, base, read, config, *, wakeup=None):
+    if wakeup is not None:
+        report, pr = automatic_metadata(wakeup, base, read)
+        require(report["state"] == "action_required" and "reason" not in report and report["pull_request"] == number,
+                "automatic review subject is no longer eligible")
+        return pr, digest(config)
+
     pr = read(f"pulls/{number}")
     head = pr["head"]["sha"]
     validate_pr(pr, number, base, head)
     require(SHA.fullmatch(head) and read("git/ref/heads/main")["object"]["sha"] == base,
             "manual dispatch is stale")
     workflow = read("actions/workflows/pr-validation.yml")
-    runs = read(f"actions/workflows/pr-validation.yml/runs?event=pull_request&head_sha={head}&per_page=100")
-    require(0 < runs["total_count"] == len(runs["workflow_runs"]) <= 100,
-            "validation run inventory incomplete")
-    candidates = [r for r in runs["workflow_runs"] if any(p["number"] == number for p in r["pull_requests"])]
-    require(candidates, "no associated validation run")
-    newest = max(candidates, key=lambda r: r["id"])
-    current = read(f"actions/runs/{int(newest['id'])}")
+    newest = newest_validation(number, head, read)
+    current = read(f"actions/runs/{newest['id']}")
+    require((current["id"], current["run_attempt"]) == (newest["id"], newest["run_attempt"]),
+            "validation run was superseded")
     event = {"action": "completed", "repository": {"full_name": REPOSITORY, "default_branch": "main"},
              "workflow_run": current}
     require(run_subject(event, workflow) == (number, base, head), "manual precheck is stale")
     verify_validation_jobs(current, read)
-    require(read(f"contents/{WORKFLOW}?ref={base}")["sha"] == read(f"contents/{WORKFLOW}?ref={head}")["sha"],
-            "owner smoke requires the verified unmodified validation workflow")
+    verify_validation_workflow(base, head, read)
     paths = changed_paths(number, pr["changed_files"], read)
     verify_gate(pr, paths, read_policy("gates.json"), read_policy("issues.json"), read)
     return pr, digest(config)
@@ -185,29 +242,56 @@ def execute(stage, *, files, config, clock, current=None, ledger=None, provider_
 
 def main(args):
     number = dispatch_identity(os.environ)
+    automatic = number is None
+    base = os.environ["GITHUB_SHA"]
     config = read_policy("review-policy.json")
     require(len(args) == 1, "expected one controller stage")
     stage = args[0]
+    metadata_stage = stage in ("prepare", "refresh", "publish") or (automatic and stage == "enabled")
+    if metadata_stage:
+        reader = github_transport(os.environ["METADATA_TOKEN"], role="reader", repository=REPOSITORY)
+
+        def read(path):
+            return reader("GET", f"repos/{REPOSITORY}/{path}", None)
+
+        wakeup = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8")) if automatic else None
+
     if stage == "enabled":
-        enabled = config["mode"] == "approved-inference"
+        require(config["mode"] in ("metadata-only", "approved-inference"), "unknown review mode")
+        eligible = True
+        if automatic:
+            report, _ = automatic_metadata(wakeup, base, read)
+            number = report["pull_request"]
+            eligible = report["state"] == "action_required" and "reason" not in report
+            if report.get("reason") == "protected_review_changes":
+                status = "Automatic review withheld for review infrastructure changes. Owner review required."
+            elif report["state"] == "skipped":
+                status = "Skipped closed or draft PR."
+            else:
+                status = "Validation and review metadata verified."
+            print(json.dumps(report, sort_keys=True))
+            with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+                summary.write(f"PR #{number}, head `{report['head']}`. {status}\n")
+        enabled = eligible and config["mode"] == "approved-inference"
         if enabled:
             validate_config(config)
         with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
-            out.write("enabled=" + str(enabled).lower() + "\n")
-        print("Manual review is configured." if enabled else "Manual review is disabled. No secrets requested.")
+            out.write(f"enabled={str(enabled).lower()}\npr={number}\n")
+        print("Protected review stages may proceed." if enabled else "Protected review stages skipped.")
         return
     validate_config(config)
+    if automatic:
+        value = os.environ.get("VALIDATED_PR_NUMBER", "")
+        require(re.fullmatch(r"[1-9][0-9]*", value), "missing PR number from metadata job")
+        number = int(value)
     os.umask(0o077)
     run = os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
     require(re.fullmatch(r"\d+-\d+", run), "invalid execution identity")
     files = StageFiles(Path(os.environ["RUNNER_TEMP"]) / ("caravan-review-" + run))
     services = {}
-    if stage in ("prepare", "refresh", "publish"):
-        reader = github_transport(os.environ["METADATA_TOKEN"], role="reader", repository=REPOSITORY)
-        def read(path):
-            return reader("GET", f"repos/{REPOSITORY}/{path}", None)
+    if metadata_stage:
         def current():
-            return snapshot(config, lambda: subject_from_github(number, os.environ["GITHUB_SHA"], read, config), read)
+            return snapshot(config, lambda: subject_from_github(number, base, read, config, wakeup=wakeup), read)
         services["current"] = current
     if stage in ("identity", "publish"):
         services["publisher"] = github_transport(os.environ["PUBLISHER_TOKEN"], role="publisher", repository=REPOSITORY)
@@ -224,12 +308,17 @@ def main(args):
             return json_request("api.github.com", "GET", f"/repos/{REPOSITORY}/{path}",
                                 {"User-Agent": "caravan-review-controller"}, None)
         services["read"] = public_read
-    result = execute(stage, files=files, config=config, clock=lambda: datetime.now(timezone.utc), **services)
+    result = execute(stage, files=files, config=config, clock=lambda: datetime.now(timezone.utc),
+                     automatic=automatic, **services)
     if stage == "authorize":
         require(type(result) is bool, "missing ledger authorization decision")
         with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
             out.write(f"proceed={str(result).lower()}\n")
-        require(result, "another review already claimed the pilot or revision")
+        if not automatic:
+            require(result, "another review already claimed the pilot or revision")
+        if not result:
+            with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+                summary.write("Automatic review skipped. The pilot is pending or this revision has already been claimed.\n")
     print(f"Completed review stage {stage}.")
 
 

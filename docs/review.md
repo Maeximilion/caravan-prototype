@@ -1,6 +1,6 @@
 # Claude review preparation
 
-The bootstrap controller can verify PR metadata. A successful **Review metadata only** job records the reviewed subject and `action_required`. An authenticated closed or draft PR records `skipped`. The external Claude review remains outstanding. The job must never be selected as the required `claude-review` check.
+The bootstrap controller can verify PR metadata. The unprivileged policy job records the reviewed subject before deciding whether to enter the protected review job. An authenticated closed or draft PR records `skipped`. The policy job alone does not attest to an external review.
 
 ## Run locally
 
@@ -35,7 +35,7 @@ On 2 December 2026, the active main ruleset listed exactly `policy-check` and `a
 
 ## Manual smoke workflow
 
-The **Owner review smoke** workflow accepts a PR number on trusted `main`. It checks the current validation, unchanged validation workflow, eligible issue and both revisions. Only verified changed text and approved context are collected. Oversized, binary or excluded input stops before reservation.
+The **PR review** workflow runs after successful PR validation for eligible same-repository PRs targeting `main`. Opening, reopening, marking ready, and pushing fixes each trigger validation. The protected job binds the authenticated validation attempt to the exact PR base and head. A repeat for a settled identical fingerprint can restore the published review without another inference. A closed or draft PR is skipped. Forks cannot enter the protected review path. Review-infrastructure changes use the separate owner dispatch on trusted `main`. It checks the current validation, unchanged validation workflow, eligible issue and both revisions. Only verified changed text and approved context are collected. Oversized, binary or excluded input stops before reservation.
 
 The workflow checks its private authorization, then mints a short-lived GitHub App installation token for this repository. Only the publisher can post a COMMENT review. The ledger writer is scoped to the private budget host. Its name is supplied as `REVIEW_LEDGER_HOST` and matched to its committed digest. The provider key is restricted to the inference step. No PR code runs in the protected job.
 

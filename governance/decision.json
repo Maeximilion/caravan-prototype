@@ -4,15 +4,15 @@
   "decision": "package_authorized",
   "date": "2026-12-02",
   "owner": "Maeximilion",
-  "record": "https://github.com/Maeximilion/roads-of-jade/pull/94",
+  "record": "https://github.com/Maeximilion/roads-of-jade/pull/97",
   "completed_package": {
-    "id": "MMO-G01-04",
-    "issue": 11
+    "id": "MMO-G01-05",
+    "issue": 12
   },
   "next_package": {
-    "id": "MMO-G01-05",
-    "issue": 12,
-    "scope": "Verify the local Windows toolchain on a fresh checkout."
+    "id": "MMO-G01-06",
+    "issue": 13,
+    "scope": "Prepare and verify the external Claude review and shared monthly budget controls."
   },
-  "previous_decision": "https://github.com/Maeximilion/roads-of-jade/blob/805c6b7f0250ca0eda4b0d430c319130c0913448/governance/decision.json"
+  "previous_decision": "https://github.com/Maeximilion/roads-of-jade/blob/54232d8fadb4e6fd8afe024504187c7d95aea748/governance/decision.json"
 }

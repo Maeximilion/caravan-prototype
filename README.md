@@ -13,6 +13,7 @@ The owner accepted the scope of the closed multiplayer prototype on 2 December 2
 - [Verified setup and outstanding access requirements](docs/setup-verification.md)
 - [Windows engine and networking probe](docs/zone-network-probe.md)
 - [Run a local dedicated server on Windows](docs/local-server-operation.md)
+- [G02 client frame-time benchmark](docs/reference-scene-benchmark.md)
 
 ## Repository layout
 

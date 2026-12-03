@@ -12,6 +12,7 @@ The owner accepted the scope of the closed multiplayer prototype on 2 December 2
 - [Reporting a security issue](SECURITY.md)
 - [Verified setup and outstanding access requirements](docs/setup-verification.md)
 - [Windows engine and networking probe](docs/zone-network-probe.md)
+- [Run a local dedicated server on Windows](docs/local-server-operation.md)
 
 ## Repository layout
 

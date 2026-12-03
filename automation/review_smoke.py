@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 
 from automation.review import (
     INFERENCE_MODES, OWNER, OWNER_PILOT, REPOSITORY, SHA, WORKFLOW, changed_paths, digest, prepare_run,
@@ -14,6 +15,7 @@ from automation.review import (
     run_subject, validate_pr, verify_gate, verify_validation_jobs,
 )
 from automation.review_adapters import PrivateLedger, verify_publication
+from automation.review_collect import pages
 from automation.review_attempt import (
     MAX_REVIEW_MICROUSD, IncompleteReview, infer, publication_evidence, publish_attempt, reserve_attempt, resolve_ledger_host,
     revision_eligible, settle_attempt, snapshot, standing_eligible, validate_config,
@@ -68,6 +70,43 @@ def verify_validation_workflow(base, head, read):
     candidate = read(f"contents/{WORKFLOW}?ref={head}")["sha"]
     require(SHA.fullmatch(original) and candidate == original,
             "review requires the verified unmodified validation workflow")
+
+
+def review_activity(number, head, read):
+    comments = pages(read, f"issues/{number}/comments", key="id")
+    marker = "<!-- codex-review-state:v1 "
+    for comment in comments:
+        if (comment["user"]["node_id"] != "BOT_kgDOC98s_g"
+                or not (comment["body"] or "").startswith("<!-- codex-pull-request-review-summary -->")):
+            continue
+        for line in comment["body"].splitlines():
+            if line.startswith(marker) and line.endswith(" -->"):
+                state = json.loads(line[len(marker):-4])
+                if any(isinstance(item, dict) and item.get("commit_sha") == head
+                       and item.get("status") in ("queued", "pending", "running", "in_progress")
+                       for item in state.values()):
+                    return True
+    checks = read(f"commits/{head}/check-runs?check_name=Graphify&filter=latest&per_page=100")
+    return any(run["app"]["id"] == 4356270 and run["head_sha"] == head and run["status"] != "completed"
+               for run in checks["check_runs"])
+
+
+def wait_for_review_activity(number, head, read, *, clock=time.monotonic, sleep=time.sleep):
+    # Give registered reviewers time to finish editing discussion before snapshotting it.
+    # The full refresh and publication checks still detect later changes.
+    deadline = clock() + 180
+    previous_idle = False
+    while clock() < deadline:
+        try:
+            active = review_activity(number, head, read)
+        except (ValueError, KeyError, TypeError, AttributeError, OSError, HTTPException):
+            print("Reviewer progress unavailable. Proceeding with full revision and discussion checks.")
+            return
+        if previous_idle and not active:
+            return
+        previous_idle = not active
+        sleep(min(15, max(0, deadline - clock())))
+    print("Reviewer wait ended. Proceeding with full revision and discussion checks.")
 
 
 def automatic_metadata(wakeup, base, read):
@@ -361,6 +400,11 @@ def main(args):
     if stage == "reserve":
         require(files.get("provider-ready") == files.get("packet")["identifier"], "provider access check required")
     if metadata_stage:
+        if automatic and stage == "prepare":
+            head = wakeup["workflow_run"]["head_sha"]
+            require(SHA.fullmatch(head), "invalid wakeup head")
+            wait_for_review_activity(number, head, read)
+
         def current():
             return snapshot(config, lambda: subject_from_github(number, base, read, config, wakeup=wakeup), read)
         services["current"] = current

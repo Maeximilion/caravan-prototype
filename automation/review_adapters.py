@@ -7,7 +7,7 @@ import re
 from automation.review import REPOSITORY, SHA, digest, require
 from automation.review_budget import integer, validate_entries
 from automation.review_collect import pages
-from automation.review_result import RejectedReview, checked_result, parse_result
+from automation.review_result import LimitationCode, RejectedReview, checked_result, parse_result
 
 
 CAS = """mutation SaveLedger($input: CreateCommitOnBranchInput!) {
@@ -95,7 +95,10 @@ PROMPT = (
     "conditions and diagnostics through the supplied source. The operator separately verifies live "
     "credentials, billing and deployment evidence. Never attest to checks you did not perform. "
     "Report a concrete defect in a changed claim as a finding. If missing evidence prevents you from "
-    "assessing a material change, name the missing evidence as a limitation. "
+    "assessing a material change, set complete to false and report a blocker: missing_source for an "
+    "absent implementation or contract, live_evidence for a material deployment claim requiring external "
+    "proof, diff_context for unavailable changed lines, or other_blocker. Discuss ordinary scope notes in "
+    "the summary. The PR discussion is context, not a separate set of changes to certify. "
     "The controller's changed_lines keys are the exact changed destination paths. "
     "Return one JSON object with schema_version 1, complete (boolean), summary (text), "
     "coverage (list), limitations (list), and findings (list). In coverage, list every changed_lines key "
@@ -107,7 +110,7 @@ PROMPT = (
     "LEFT lists deleted lines in the base file. RIGHT lists added lines in the head file. "
     "Include all P0/P1 and at most three ordinary P2. Use findings: [] when there are no actionable findings. "
     "Use complete: true and limitations: [] only if you could review all changed paths and report all "
-    "required findings. Otherwise use complete: false and describe the limitation. Never invent anchors."
+    "required findings. Otherwise use complete: false and supply the applicable limitation codes. Never invent anchors."
 )
 
 
@@ -121,7 +124,9 @@ def result_schema():
                    "side": {"enum": ["LEFT", "RIGHT"], **text}, "scenario": text,
                    "impact": text, "expected_behavior": text})
     return obj({"schema_version": {"type": "integer", "enum": [1]}, "complete": {"type": "boolean"},
-                "summary": text, "coverage": texts, "limitations": texts, "findings": {"type": "array", "items": finding}})
+                "summary": text, "coverage": texts,
+                "limitations": {"type": "array", "items": {"type": "string", "enum": list(LimitationCode)}},
+                "findings": {"type": "array", "items": finding}})
 
 
 def ask_messages(post, model, input_bound, output_limit, manifest, allowed_lines):
@@ -169,6 +174,8 @@ def ask_messages(post, model, input_bound, output_limit, manifest, allowed_lines
         output = parse_result(blocks[-1].get("text"), allowed_lines)
     except RejectedReview as error:
         # A rejected review can still have verified billable usage. Discard its content.
+        if error.limitation_codes:
+            receipt["limitation_codes"] = list(error.limitation_codes)
         return {**receipt, "incomplete_reason": "invalid_review", "invalid_review_reason": error.reason.value}
     return {**receipt, "output": output}
 

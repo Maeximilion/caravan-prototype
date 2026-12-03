@@ -441,6 +441,29 @@ class ReviewAttemptTests(unittest.TestCase):
                 self.assertFalse(f.receipts)
                 self.assertFalse(f.posts)
 
+    def test_only_fixed_blocker_codes_survive_rejection_and_settlement(self):
+        from automation.review_adapters import result_schema
+        from automation.review_attempt import require_publishable
+        f = Fixture()
+        codes = result_schema()["properties"]["limitations"]["items"]["enum"]
+        self.assertIn("live_evidence", codes)
+        def limited(response):
+            block = response["content"][0]
+            output = json.loads(block["text"])
+            output.update(complete=False, limitations=["live_evidence", "untrusted diagnostic", "live_evidence"])
+            block["text"] = json.dumps(output)
+        with self.assertRaisesRegex(ValueError, "invalid_review/limitations/live_evidence"):
+            f.run(change_response=limited)
+        key, entry = next(iter(f.entries.items()))
+        receipt = f.receipts[key]
+        self.assertEqual(receipt["limitation_codes"], ["live_evidence"])
+        self.assertNotIn("untrusted diagnostic", json.dumps(receipt))
+        with self.assertRaisesRegex(ValueError, "invalid limitation codes"):
+            require_publishable({**receipt, "limitation_codes": ["untrusted diagnostic"]})
+        with self.assertRaisesRegex(ValueError, "invalid_review/limitations/live_evidence"):
+            f.run()
+        self.assertEqual((entry["actual"], f.model_calls, f.posts), (180, 1, []))
+
     def test_billed_invalid_reviews_are_discarded_and_never_retried(self):
         finding = {"path": "docs/game.md", "side": "RIGHT", "line": 1, "severity": "P1",
                    "title": "Synthetic finding", "scenario": "Example scenario",

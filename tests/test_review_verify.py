@@ -135,6 +135,35 @@ class VerifyReviewTests(unittest.TestCase):
         with patch.dict(self.f.pr, title="Edited"), self.assertRaisesRegex(ValueError, "fingerprint"):
             self.verify()
 
+    def test_only_status_dashboard_updates_preserve_the_settled_receipt(self):
+        key = self.prepare()
+        f = self.f
+        settled = deepcopy(f.entries)
+        item = {"commit_sha": f.head, "status": "running", "has_any_findings": None,
+                "has_unresolved_findings": None}
+        states = {"code_review": item, "security_review": dict(item)}
+        header = "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 "
+        row = {"id": 80, "user": {"node_id": "BOT_kgDOC98s_g"}}
+        f.api["issues/7/comments" + f.page].append(row)
+        f.pr["comments"] += 1
+        for status in ("running", "completed"):
+            item.update(status=status, has_any_findings=False, has_unresolved_findings=False)
+            row["body"] = header + json.dumps(states) + " -->\nStatus: " + status
+            self.assertEqual(self.verify()["fingerprint"], key)
+
+        clean_dashboard = row["body"]
+        item["has_any_findings"] = True
+        for actor, body in (("other-bot", clean_dashboard),
+                            ("BOT_kgDOC98s_g", "Review comment with new evidence"),
+                            ("BOT_kgDOC98s_g", header + "malformed -->"),
+                            ("BOT_kgDOC98s_g", header + json.dumps(states) + " -->")):
+            row.update(user={"node_id": actor}, body=body)
+            with self.subTest(actor=actor, body=body), self.assertRaisesRegex(ValueError, "current review fingerprint"):
+                self.verify()
+            with self.assertRaisesRegex(ValueError, "revision already claimed"):
+                f.run()
+            self.assertEqual((f.entries, f.model_calls), (settled, 1))
+
     def test_matching_marker_and_summary_cannot_validate_changed_review_body(self):
         self.prepare()
         f = self.f

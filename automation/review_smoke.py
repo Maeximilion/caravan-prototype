@@ -15,7 +15,7 @@ from automation.review import (
     run_subject, validate_pr, verify_gate, verify_validation_jobs,
 )
 from automation.review_adapters import PrivateLedger, verify_publication
-from automation.review_collect import pages
+from automation.review_collect import codex_dashboard, pages
 from automation.review_attempt import (
     MAX_REVIEW_MICROUSD, IncompleteReview, infer, publication_evidence, publish_attempt, reserve_attempt, resolve_ledger_host,
     revision_eligible, settle_attempt, snapshot, standing_eligible, validate_config,
@@ -74,18 +74,11 @@ def verify_validation_workflow(base, head, read):
 
 def review_activity(number, head, read):
     comments = pages(read, f"issues/{number}/comments", key="id")
-    marker = "<!-- codex-review-state:v1 "
     for comment in comments:
-        if (comment["user"]["node_id"] != "BOT_kgDOC98s_g"
-                or not (comment["body"] or "").startswith("<!-- codex-pull-request-review-summary -->")):
-            continue
-        for line in comment["body"].splitlines():
-            if line.startswith(marker) and line.endswith(" -->"):
-                state = json.loads(line[len(marker):-4])
-                if any(isinstance(item, dict) and item.get("commit_sha") == head
-                       and item.get("status") in ("queued", "pending", "running", "in_progress")
-                       for item in state.values()):
-                    return True
+        dashboard = codex_dashboard(comment)
+        if dashboard and any(item["commit_sha"] == head and item["status"] != "completed"
+                             for item in dashboard.values()):
+            return True
     checks = read(f"commits/{head}/check-runs?check_name=Graphify&filter=latest&per_page=100")
     return any(run["app"]["id"] == 4356270 and run["head_sha"] == head and run["status"] != "completed"
                for run in checks["check_runs"])

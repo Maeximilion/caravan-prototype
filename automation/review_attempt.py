@@ -7,7 +7,7 @@ from automation.review import INFERENCE_MODES, OWNER_PILOT, REPOSITORY, SHA, dig
 from automation.review_adapters import PROMPT, ask_messages, publish
 from automation.review_budget import integer, maximum_cost, reserve, settle
 from automation.review_collect import collect
-from automation.review_result import RejectionReason, fingerprint
+from automation.review_result import LimitationCode, RejectionReason, fingerprint
 
 
 MAX_REVIEW_MICROUSD = 2_250_000
@@ -25,6 +25,12 @@ def require_publishable(receipt):
             detail = receipt["invalid_review_reason"]
             require(reason == "invalid_review" and detail in tuple(RejectionReason), "unknown review rejection reason")
             reason = f"{reason}/{detail}"
+        if "limitation_codes" in receipt:
+            codes = receipt["limitation_codes"]
+            require(reason == "invalid_review/limitations" and isinstance(codes, list)
+                    and 0 < len(codes) <= len(LimitationCode) and all(code in tuple(LimitationCode) for code in codes),
+                    "invalid limitation codes")
+            reason += "/" + ",".join(codes)
         raise IncompleteReview(f"Review incomplete ({reason}).")
     require(isinstance(receipt.get("output"), dict), "review output missing")
 

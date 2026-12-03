@@ -1,18 +1,14 @@
 {
   "schema_version": 1,
   "gate": "G01",
-  "decision": "package_authorized",
+  "decision": "accepted",
   "date": "2026-12-03",
   "owner": "Maeximilion",
-  "record": "https://github.com/Maeximilion/roads-of-jade/pull/117",
+  "record": "https://github.com/Maeximilion/roads-of-jade/issues/14#issuecomment-7375737012",
+  "reviewed_main_sha": "70e5286cfb24636abfd8488320bb4ff55d27c5c2",
   "completed_package": {
-    "id": "MMO-G01-06",
-    "issue": 13
-  },
-  "next_package": {
     "id": "MMO-G01-07",
-    "issue": 14,
-    "scope": "Review the G01 evidence and document the owner decision on gate acceptance or follow-up work."
+    "issue": 14
   },
-  "previous_decision": "https://github.com/Maeximilion/roads-of-jade/blob/3b34a9966cb63b2116fa754a663ab4b91f57d5b7/governance/decision.json"
+  "previous_decision": "https://github.com/Maeximilion/roads-of-jade/blob/70e5286cfb24636abfd8488320bb4ff55d27c5c2/governance/decision.json"
 }

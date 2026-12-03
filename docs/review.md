@@ -11,6 +11,19 @@ python -B -m automation.review status
 
 The status command reports the trusted mode and exits 2 because it performs no review. Tests use synthetic inputs and make zero network requests.
 
+## Verify an external review before merging
+
+Run from a trusted checkout containing the checker. Use an existing GitHub CLI login with read access to the game repository and the approved private budget repository. Set the private repository name as owner/repository in the local environment when the trusted policy stores its digest.
+
+~~~powershell
+$env:REVIEW_LEDGER_HOST = 'owner/private-budget-repository'
+python -B -m automation.review_verify 123
+~~~
+
+The command uses GitHub reads and prints one JSON record. Exit 0 and state `verified` require a complete receipt for the current review input, matching settled usage and exactly one matching app review with its inline comments and summary. Save the returned `head` for the later merge and supply it with `gh pr merge --match-head-commit`. GitHub still applies the current branch rules. If the merge is delayed or the PR changes, run the check again.
+
+Exit 2 and state `action_required` mean the evidence could not be verified or the app reported findings. Use the reported review ID and finding locations for maintainer triage. The owner still needs to define what evidence can clear a reported finding on the same revision. The check currently requires a review with zero findings for exit 0. Changes to the title, description or reviewed discussion can also invalidate the fingerprint. If the revision was already claimed, take the evidence to the owner for a disposition.
+
 ## What runs on GitHub
 
 Once installed on the default branch, a successful `PR validation` wakes the read-only controller. It checks out the trusted main revision, reads the registered workflow and run back from GitHub, checks the run attempt, open PR, same-repository owner, target branch, base and head. It reads the jobs for that attempt and requires exactly one completed, successful job on that head for each required name, **policy-check** and **automation-tests**. If an attempt lacks either job, rerun all validation jobs. It paginates changed filenames including rename sources, calls the shared gate policy and rereads the PR and main before reporting. A failed gate, truncated list, stale revision or unavailable API stops preparation. When the live validation run has lost its PR association, GitHub's commit lookup can only resolve a delayed run as `skipped`. Both validation jobs must have succeeded in the exact run attempt. The lookup must return exactly one closed PR that matches the validation head and branch, the owner and repository, any association from the wakeup event, and a separate PR readback. Missing, ambiguous or conflicting evidence stops preparation. The job executes no PR code or artifacts and loads no deployment environment or model credentials. An issue comment or bot reply cannot start this workflow. For a paused governance resume, the controller reads the proposed policy as a verified blob and checks the exact owner comment, gate, base, head and narrow path list using the same functions as the PR gate.

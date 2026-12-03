@@ -5,7 +5,7 @@ import re
 
 from automation.review import INFERENCE_MODES, OWNER_PILOT, REPOSITORY, SHA, digest, require
 from automation.review_adapters import PROMPT, ask_messages, publish
-from automation.review_budget import maximum_cost, reserve, settle
+from automation.review_budget import integer, maximum_cost, reserve, settle
 from automation.review_collect import collect
 from automation.review_result import RejectionReason, fingerprint
 
@@ -165,28 +165,40 @@ def infer(config, packet, reservation, inference, clock):
             "at": completed_at.isoformat(), "model": config["approved_model"]}
 
 
+def usage_cost(config, usage):
+    input_tokens = integer(usage["input_tokens"], minimum=0)
+    output_tokens = integer(usage["output_tokens"], minimum=0)
+    require(input_tokens <= config["input_token_bound"] and output_tokens <= config["output_token_limit"],
+            "usage exceeds bounds")
+    return (input_tokens * config["input_price_per_million_microusd"]
+            + output_tokens * config["output_price_per_million_microusd"] + 999_999) // 1_000_000
+
+
 def settle_attempt(config, identifier, receipt, ledger):
     require(receipt and receipt["fingerprint"] == identifier and receipt["model"] == config["approved_model"],
             "reservation is unresolved; never repeat inference")
-    usage = receipt["usage"]
-    costs = (usage["input_tokens"] * config["input_price_per_million_microusd"]
-             + usage["output_tokens"] * config["output_price_per_million_microusd"] + 999_999) // 1_000_000
+    costs = usage_cost(config, receipt["usage"])
     ledger.change(lambda entries: settle(entries, identifier, expected_digest=digest(entries),
                                           provider_month=receipt["month"], actual=costs))
     require_publishable(receipt)
 
 
+def publication_evidence(config, packet, receipt):
+    manifest, identifier = packet["manifest"], packet["identifier"]
+    return {"fingerprint": identifier, "base": manifest["base"], "head": manifest["head"],
+            "repository": REPOSITORY, "pr": packet["number"], "scope": "full", "previous_review": None,
+            "policy": digest(config), "prompt": digest(PROMPT), "manifest": digest(manifest),
+            "requested_model": config["approved_model"], "usage": receipt["usage"],
+            "reservation": identifier, "at": receipt["at"]}
+
+
 def publish_attempt(config, packet, receipt, publisher, still_current):
     require_publishable(receipt)
     manifest, identifier = packet["manifest"], packet["identifier"]
-    evidence = {"fingerprint": identifier, "base": manifest["base"], "head": manifest["head"],
-                "repository": REPOSITORY, "pr": packet["number"], "scope": "full", "previous_review": None,
-                "policy": digest(config), "prompt": digest(PROMPT), "manifest": digest(manifest),
-                "requested_model": config["approved_model"], "usage": receipt["usage"],
-                "reservation": identifier, "at": receipt["at"]}
     publish(publisher, number=packet["number"], base=manifest["base"], head=manifest["head"],
             fingerprint=identifier, author_id=packet["author"], publisher_id=config["publisher_id"],
-            output=receipt["output"], allowed_lines=packet["lines"], evidence=evidence, still_current=still_current)
+            output=receipt["output"], allowed_lines=packet["lines"],
+            evidence=publication_evidence(config, packet, receipt), still_current=still_current)
 
 
 def run_attempt(config, *, subject, read, private_ledger, inference, publisher, receipts, clock):

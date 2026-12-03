@@ -16,6 +16,16 @@
   "approved_paths": [
     "CONTRIBUTING.md"
   ],
+  "reference_paths_by_change": {
+    "docs/review.md": [
+      ".github/workflows/review-smoke.yml",
+      "automation/review_adapters.py",
+      "automation/review_attempt.py",
+      "automation/review_smoke.py",
+      "automation/review_transport.py",
+      "governance/review-policy.json"
+    ]
+  },
   "approved_price_version": "sonnet-5-5-standard-2026-12-03",
   "input_price_per_million_microusd": 2000000,
   "output_price_per_million_microusd": 10000000,

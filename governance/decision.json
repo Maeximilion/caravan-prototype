@@ -2,17 +2,17 @@
   "schema_version": 1,
   "gate": "G01",
   "decision": "package_authorized",
-  "date": "2026-12-02",
+  "date": "2026-12-03",
   "owner": "Maeximilion",
-  "record": "https://github.com/Maeximilion/roads-of-jade/pull/97",
+  "record": "https://github.com/Maeximilion/roads-of-jade/pull/117",
   "completed_package": {
-    "id": "MMO-G01-05",
-    "issue": 12
+    "id": "MMO-G01-06",
+    "issue": 13
   },
   "next_package": {
-    "id": "MMO-G01-06",
-    "issue": 13,
-    "scope": "Prepare and verify the external Claude review and shared monthly budget controls."
+    "id": "MMO-G01-07",
+    "issue": 14,
+    "scope": "Review the G01 evidence and document the owner decision on gate acceptance or follow-up work."
   },
-  "previous_decision": "https://github.com/Maeximilion/roads-of-jade/blob/54232d8fadb4e6fd8afe024504187c7d95aea748/governance/decision.json"
+  "previous_decision": "https://github.com/Maeximilion/roads-of-jade/blob/3b34a9966cb63b2116fa754a663ab4b91f57d5b7/governance/decision.json"
 }

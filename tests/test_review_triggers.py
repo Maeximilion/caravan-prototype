@@ -130,7 +130,13 @@ class WorkflowRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no longer eligible"):
             self.subject()
 
-    def test_metadata_only_policy_passes_no_secret_or_trigger_pr(self):
+    def test_automatic_metadata_modes_pass_no_secret_or_trigger_pr(self):
+        for mode in ("metadata-only", "owner-pilot"):
+            with self.subTest(mode=mode):
+                self.policy["review-policy.json"] = {"mode": mode}
+                self.assert_automatic_metadata_only()
+
+    def assert_automatic_metadata_only(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             event = path / "event.json"
@@ -150,6 +156,23 @@ class WorkflowRunTests(unittest.TestCase):
             github.assert_called_once_with("read-only", role="reader", repository=review.REPOSITORY)
             self.assertEqual((path / "output").read_text(encoding="utf-8"), "enabled=false\npr=7\n")
             self.assertIn("Validation and review metadata verified.", (path / "summary").read_text(encoding="utf-8"))
+
+    def test_owner_pilot_manual_enable_verifies_identity_without_secrets(self):
+        self.policy["review-policy.json"] = dict(self.f.config, mode="owner-pilot")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "output"
+            env = dict(self.env, GITHUB_EVENT_NAME="workflow_dispatch", PR_NUMBER="7",
+                       GITHUB_ACTOR=review.OWNER, GITHUB_TRIGGERING_ACTOR=review.OWNER, GITHUB_OUTPUT=str(output))
+            with (patch("automation.review_smoke.os") as process_os,
+                  patch("automation.review_smoke.github_transport") as github,
+                  patch("builtins.print")):
+                process_os.environ = dict(env, GITHUB_TRIGGERING_ACTOR="someone")
+                with self.assertRaisesRegex(ValueError, "owner dispatch"):
+                    main(["enabled"])
+                process_os.environ = env
+                main(["enabled"])
+            github.assert_not_called()
+            self.assertEqual(output.read_text(encoding="utf-8"), "enabled=true\npr=7\n")
 
     def test_denied_automatic_authorization_exposes_only_ledger_credential(self):
         self.policy["review-policy.json"] = self.f.config

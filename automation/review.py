@@ -12,6 +12,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "Maeximilion/roads-of-jade"
 OWNER = REPOSITORY.split("/")[0]
+OWNER_PILOT = "owner-pilot"
+INFERENCE_MODES = (OWNER_PILOT, "approved-inference")
 WORKFLOW = ".github/workflows/pr-validation.yml"
 SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -221,14 +223,16 @@ def prepare_run(event, trusted_sha, fetch, check_gate):
 
 
 def inspect_policy(policy):
-    require(policy["mode"] in ("metadata-only", "approved-inference"), "unknown review mode")
+    require(policy["mode"] in ("metadata-only", *INFERENCE_MODES), "unknown review mode")
     require(policy["max_monthly_usd"] == 50 and policy["paid_fallback"] is False
             and policy["auto_topup"] is False and policy["max_calls_per_attempt"] == 1
             and policy["tools"] == [] and policy["permitted_ref"] == "refs/heads/main"
             and policy["environment"] == "review-api", "review policy exceeds approved scope")
-    if policy["mode"] == "approved-inference":
+    if policy["mode"] in INFERENCE_MODES:
         from automation.review_attempt import validate_config
         validate_config(policy)
+        if policy["mode"] == OWNER_PILOT:
+            return "Owner pilot is configured. Automatic events only verify metadata."
         return "Owner smoke is configured; this metadata job performs no inference."
     return "Paid reviews are paused. PR metadata validation remains available."
 

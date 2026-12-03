@@ -1,3 +1,4 @@
+import base64
 from datetime import datetime, timedelta, timezone
 from functools import partial
 import json
@@ -27,7 +28,6 @@ class OwnerSmokeTests(unittest.TestCase):
         self.clock = lambda: datetime(2026, 12, 1, tzinfo=timezone.utc)
         for key in ("bounded_account_evidence", "isolation_evidence", "absolute_input_bound_evidence"):
             f.config[key] = review.digest(key)
-        self.ledger = PrivateLedger(f.ledger_api, host=f.host, pool="one")
         self.record = {
             "owner": review.OWNER, "repository": review.REPOSITORY, "pool": "one",
             "config_digest": review.digest(f.config), "pr": 7, "head": f.head, "base": f.base,
@@ -38,7 +38,14 @@ class OwnerSmokeTests(unittest.TestCase):
             **{k: f.config[k] for k in ("bounded_account_evidence", "isolation_evidence",
                                         "absolute_input_bound_evidence")},
         }
-        self.ledger.approval = lambda: self.record
+        def ledger_request(method, path, body):
+            if (method, path) == ("GET", f"repos/{f.host}/contents/review-approval.json?ref={f.oid}"):
+                data = json.dumps(self.record).encode()
+                return {"type": "file", "size": len(data), "encoding": "base64",
+                        "content": base64.b64encode(data).decode()}
+            return f.ledger_api(method, path, body)
+
+        self.ledger = PrivateLedger(ledger_request, host=f.host, pool="one")
         self.viewer = {"id": "independent", "login": "fixture-publisher"}
 
     def run_stages(self, *stages):
@@ -72,9 +79,87 @@ class OwnerSmokeTests(unittest.TestCase):
             del self.record[field]
         self.record.update(scope="eligible-prs", maximum_review_microusd=2_250_000)
 
-    def ledger_stage(self, name):
+    def ledger_stage(self, name, *, automatic=True):
         return execute(name, files=self.files, config=self.f.config, clock=self.clock,
-                       ledger=self.ledger, automatic=True)
+                       ledger=self.ledger, automatic=automatic)
+
+    def owner_pilot(self):
+        self.f.config["mode"] = "owner-pilot"
+        self.record.update(scope="revision", maximum_review_microusd=2_250_000,
+                           config_digest=review.digest(self.f.config))
+        self.f.api["git/ref/heads/main"] = {"object": {"sha": self.f.base}}
+
+    def test_owner_pilot_revalidates_exact_grant_and_limit_before_reserving(self):
+        f = self.f
+        prior_digest = self.record["config_digest"]
+        self.owner_pilot()
+        self.run_stages("prepare", "identity")
+        for stage in ("authorize", "reserve"):
+            with self.subTest(stage=stage), self.assertRaisesRegex(ValueError, "owner dispatch"):
+                self.ledger_stage(stage)
+        for changes in ({"scope": "eligible-prs"}, {"scope": None}, {"maximum_review_microusd": 2_250_001},
+                        {"base": "e" * 40}, {"config_digest": prior_digest}):
+            with self.subTest(changes=changes), patch.dict(self.record, changes):
+                with self.assertRaises(ValueError):
+                    self.ledger_stage("authorize", automatic=False)
+        self.assertTrue(self.ledger_stage("authorize", automatic=False))
+        with patch.dict(self.record, scope="eligible-prs"), self.assertRaisesRegex(ValueError, "exact revision"):
+            self.ledger_stage("reserve", automatic=False)
+        for stage in ("authorize", "reserve"):
+            with self.subTest(stage=stage), patch.dict(f.config, input_price_per_million_microusd=20_000_000_000):
+                with self.assertRaisesRegex(ValueError, "per-review"):
+                    self.ledger_stage(stage, automatic=False)
+        self.assertEqual((f.entries, f.model_calls), ({}, 0))
+        self.run_stages(*REVIEW_STAGES[2:])
+        self.assertEqual((len(f.entries), f.model_calls, len(f.posts)), (1, 1, 2))
+
+    def test_owner_pilot_cannot_reserve_against_replaced_approval_snapshot(self):
+        self.owner_pilot()
+        self.run_stages("prepare", "identity")
+        self.assertTrue(self.ledger_stage("authorize", automatic=False))
+        approval = self.ledger.approval
+
+        def replaced(**kwargs):
+            result = approval(**kwargs)
+            self.f.oid = "2" * 40
+            return result
+
+        with patch.object(self.ledger, "approval", side_effect=replaced):
+            with self.assertRaisesRegex(ValueError, "owner approval changed"):
+                self.ledger_stage("reserve", automatic=False)
+        self.assertEqual((self.f.entries, self.f.model_calls), ({}, 0))
+
+    def test_exact_approval_consumes_the_revision_even_after_incomplete_settlement(self):
+        f = self.f
+        f.api["git/ref/heads/main"] = {"object": {"sha": f.base}}
+        model = f.model
+
+        def truncated(*args):
+            response = model(*args)
+            response["stop_reason"] = "max_tokens"
+            return response
+
+        f.model = truncated
+        self.run_stages("prepare", "identity", "reserve", "refresh", "infer")
+        with self.assertRaisesRegex(ValueError, "max_tokens"):
+            self.run_stages("settle")
+        first = self.files.get("packet")
+        with tempfile.TemporaryDirectory() as directory:
+            self.files = StageFiles(Path(directory))
+            self.run_stages("prepare", "identity", "reserve")
+            self.assertFalse(self.files.get("held")["fresh"])
+            f.pr["comments"] = 1
+            f.api["issues/7/comments" + f.page] = [
+                {"id": 5, "user": {"node_id": "author"}, "body": "Additional review context."}
+            ]
+        with tempfile.TemporaryDirectory() as directory:
+            self.files = StageFiles(Path(directory))
+            self.run_stages("prepare", "identity")
+            self.assertNotEqual(first["identifier"], self.files.get("packet")["identifier"])
+            self.assertFalse(self.ledger_stage("authorize", automatic=False))
+            with self.assertRaisesRegex(ValueError, "revision"):
+                self.run_stages("reserve")
+        self.assertEqual((len(f.entries), f.model_calls, f.posts), (1, 1, []))
 
     def test_pilot_opens_standing_grant_only_after_github_readback_and_settlement(self):
         self.standing()

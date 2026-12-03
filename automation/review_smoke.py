@@ -8,13 +8,14 @@ import re
 import sys
 
 from automation.review import (
-    OWNER, REPOSITORY, SHA, WORKFLOW, changed_paths, digest, prepare_run, read_policy, require,
+    INFERENCE_MODES, OWNER, OWNER_PILOT, REPOSITORY, SHA, WORKFLOW, changed_paths, digest, prepare_run,
+    read_policy, require,
     run_subject, validate_pr, verify_gate, verify_validation_jobs,
 )
 from automation.review_adapters import PrivateLedger, verify_publication
 from automation.review_attempt import (
-    IncompleteReview, infer, publish_attempt, reserve_attempt, resolve_ledger_host, settle_attempt, snapshot,
-    standing_eligible, validate_config,
+    MAX_REVIEW_MICROUSD, IncompleteReview, infer, publish_attempt, reserve_attempt, resolve_ledger_host,
+    revision_eligible, settle_attempt, snapshot, standing_eligible, validate_config,
 )
 from automation.review_transport import (
     IDENTITY_QUERY, github_transport, json_request, messages_transport, validate_workspace_id, verify_model_access,
@@ -116,8 +117,14 @@ def validate_approval(record, packet, config, now):
             and record["pool"] == config["pool"] and record["config_digest"] == digest(config)
             and record["publisher_id"] == config["publisher_id"]
             and record["publisher_id"] != packet["author"], "private approval subject mismatch")
+    if config["mode"] == OWNER_PILOT:
+        require(record.get("scope") == "revision"
+                and type(record.get("maximum_review_microusd")) is int
+                and record["maximum_review_microusd"] == MAX_REVIEW_MICROUSD,
+                "owner pilot requires an exact revision approval with the per-review limit")
     if record.get("scope") == "eligible-prs":
-        require(not ({"pr", "base", "head"} & record.keys()) and record.get("maximum_review_microusd") == 2_250_000,
+        require(not ({"pr", "base", "head"} & record.keys())
+                and record.get("maximum_review_microusd") == MAX_REVIEW_MICROUSD,
                 "ambiguous standing approval")
     else:
         require(record.get("scope", "revision") == "revision" and record["pr"] == packet["number"]
@@ -159,7 +166,7 @@ class StageFiles:
 
 def execute(stage, *, files, config, clock, current=None, ledger=None, provider_for=None, publisher=None, read=None,
             automatic=False):
-    validate_config(config)
+    validate_config(config, automatic=automatic)
     workspace_digest = config.get("anthropic_workspace_digest")
     if stage == "prepare":
         files.put("packet", {**current(), "anthropic_workspace_digest": workspace_digest})
@@ -172,10 +179,11 @@ def execute(stage, *, files, config, clock, current=None, ledger=None, provider_
         if automatic and record.get("scope") != "eligible-prs":
             return False
         workspace_id = validate_approval(record, packet, config, clock())
-        if record.get("scope") == "eligible-prs":
-            _, _, entries = ledger.snapshot()
-            if not standing_eligible(entries, packet, digest(record)):
-                return False
+        _, _, entries = ledger.snapshot()
+        if not revision_eligible(entries, packet):
+            return False
+        if record.get("scope") == "eligible-prs" and not standing_eligible(entries, packet, digest(record)):
+            return False
         files.put("provider-scope", {"workspace_id": workspace_id, "identifier": identifier})
         return True
     if stage == "identity":
@@ -189,12 +197,16 @@ def execute(stage, *, files, config, clock, current=None, ledger=None, provider_
         return
     if stage == "reserve":
         require(files.get("identity") == config["publisher_id"], "publisher identity missing")
-        approval = ledger.approval()
+        approval_head = None
+        if config["mode"] == OWNER_PILOT:
+            approval_head, approval = ledger.approval(with_head=True)
+        else:
+            approval = ledger.approval()
         require(not automatic or approval.get("scope") == "eligible-prs", "automatic review is not authorized")
         validate_approval(approval, packet, config, clock())
         files.put("approval", approval)
         grant = digest(approval) if approval.get("scope") == "eligible-prs" else None
-        files.put("held", reserve_attempt(config, packet, ledger, clock, grant=grant))
+        files.put("held", reserve_attempt(config, packet, ledger, clock, grant=grant, approval_head=approval_head))
         return
     held = files.get("held")
     if stage == "refresh":
@@ -271,7 +283,7 @@ def main(args):
         wakeup = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8")) if automatic else None
 
     if stage == "enabled":
-        require(config["mode"] in ("metadata-only", "approved-inference"), "unknown review mode")
+        require(config["mode"] in ("metadata-only", *INFERENCE_MODES), "unknown review mode")
         eligible = True
         if automatic:
             report, _ = automatic_metadata(wakeup, base, read)
@@ -286,14 +298,14 @@ def main(args):
             print(json.dumps(report, sort_keys=True))
             with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
                 summary.write(f"PR #{number}, head `{report['head']}`. {status}\n")
-        enabled = eligible and config["mode"] == "approved-inference"
+        enabled = eligible and config["mode"] in INFERENCE_MODES and not (automatic and config["mode"] == OWNER_PILOT)
         if enabled:
-            validate_config(config)
+            validate_config(config, automatic=automatic)
         with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
             out.write(f"enabled={str(enabled).lower()}\npr={number}\n")
         print("Protected review stages may proceed." if enabled else "Protected review stages skipped.")
         return
-    validate_config(config)
+    validate_config(config, automatic=automatic)
     if automatic:
         value = os.environ.get("VALIDATED_PR_NUMBER", "")
         require(re.fullmatch(r"[1-9][0-9]*", value), "missing PR number from metadata job")

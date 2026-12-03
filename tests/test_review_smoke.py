@@ -12,13 +12,44 @@ from unittest.mock import Mock, patch
 from automation import review
 from automation.review_adapters import PrivateLedger, finding_body, verify_publication
 from automation.review_attempt import publication_evidence, snapshot
-from automation.review_smoke import StageFiles, cli, dispatch_identity, execute, subject_from_github
+from automation.review_smoke import (
+    StageFiles, cli, dispatch_identity, execute, review_activity, subject_from_github, wait_for_review_activity,
+)
 from automation.review_transport import IDENTITY_QUERY, github_transport, json_request, messages_transport
 from test_review_attempt import Fixture
 
 
 REVIEW_STAGES = ("prepare", "identity", "reserve", "refresh", "infer", "settle", "publish")
 SUMMARY_MARKER = "<!-- caravan-review:summary -->\n"
+
+
+class ReviewActivityTests(unittest.TestCase):
+    head = "b" * 40
+
+    def test_only_authenticated_current_head_activity_delays_collection(self):
+        state = {"code_review": {"commit_sha": self.head, "status": "running"}}
+        comment = {"id": 8, "user": {"node_id": "BOT_kgDOC98s_g"},
+                   "body": "<!-- codex-pull-request-review-summary -->\n"
+                           f"<!-- codex-review-state:v1 {json.dumps(state)} -->"}
+        check = {"app": {"id": 4356270}, "head_sha": self.head, "status": "completed"}
+        def read(path):
+            return [comment] if path.startswith("issues/7/comments?") else {"check_runs": [check]}
+        self.assertTrue(review_activity(7, self.head, read))
+        self.assertFalse(review_activity(7, "c" * 40, read))
+        comment["user"]["node_id"] = "unrelated"
+        self.assertFalse(review_activity(7, self.head, read))
+        check["status"] = "in_progress"
+        self.assertTrue(review_activity(7, self.head, read))
+        check["app"]["id"] = 1
+        self.assertFalse(review_activity(7, self.head, read))
+
+    def test_two_idle_samples_or_deadline_and_optional_failure(self):
+        for signals, expected in (([False, True, False, False], 45), ([True] * 12, 180),
+                                  ([ValueError("optional endpoint unavailable")], 0)):
+            with self.subTest(expected=expected), patch("automation.review_smoke.review_activity", side_effect=signals):
+                elapsed = []
+                wait_for_review_activity(7, self.head, Mock(), clock=lambda: sum(elapsed), sleep=elapsed.append)
+                self.assertEqual(sum(elapsed), expected)
 
 
 class OwnerSmokeTests(unittest.TestCase):

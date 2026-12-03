@@ -77,7 +77,7 @@ def verify_commands(logs, processes):
     return evidence if complete else None
 
 
-def verify_results(logs, processes, *, commands=False):
+def verify_results(logs, processes, *, commands=False, zone=ZONE):
     windows = markers(logs["Server"], "WINDOW")
     rows = markers(logs["Server"], "BYTES")
     counters = {row["name"]: row for row in rows}
@@ -96,8 +96,8 @@ def verify_results(logs, processes, *, commands=False):
     joins = markers(logs["Server"], "JOIN")
     if len(joins) != 2 or {row["name"] for row in joins} != set(PEERS):
         raise RuntimeError(f"Expected exactly two server joins, observed: {joins}")
-    if len({row["endpoint"] for row in joins}) != 2 or {row["zone"] for row in joins} != {ZONE}:
-        raise RuntimeError(f"Expected two endpoints in {ZONE}, observed: {joins}")
+    if len({row["endpoint"] for row in joins}) != 2 or {row["zone"] for row in joins} != {zone}:
+        raise RuntimeError(f"Expected two endpoints in {zone}, observed: {joins}")
 
     connections = {}
     clients = {}
@@ -116,11 +116,11 @@ def verify_results(logs, processes, *, commands=False):
             return None
         observation = observations[-1]
         if (observation["pid"] != str(processes[peer].pid) or observation["name"] != peer or
-                observation["zone"] != ZONE or observation["peers"] != ",".join(PEERS)):
+                observation["zone"] != zone or observation["peers"] != ",".join(PEERS)):
             raise RuntimeError(f"Unexpected client observation: {observation}")
         clients[peer] = {"pid": int(observation["pid"]), "last_observed_receipt": int(observation["receipt"])}
 
-    result = {"zone": ZONE, "window": window, "connections": connections, "clients": clients}
+    result = {"zone": zone, "window": window, "connections": connections, "clients": clients}
     if commands:
         evidence = verify_commands(logs, processes)
         if evidence is None:

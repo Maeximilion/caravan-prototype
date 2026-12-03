@@ -22,3 +22,4 @@ DerivedDataCache/
 Saved/
 __pycache__/
 *.pyc
+/game/Content/ReferenceBenchmark/

@@ -123,6 +123,24 @@ class OwnerSmokeTests(unittest.TestCase):
         self.standing()
         self.assert_replaced_approval_blocks_reservation(automatic=True)
 
+    def test_automatic_review_tolerates_unrelated_budget_update_before_reservation(self):
+        self.standing()
+        self.run_stages("prepare", "identity")
+        self.assertTrue(self.ledger_stage("authorize"))
+        approval = self.ledger.approval
+        other = {"month": "2026-12", "maximum": 1000, "actual": 1000, "price_version": "fixture"}
+
+        def book_other_review(**kwargs):
+            result = approval(**kwargs)
+            self.ledger.change(lambda entries: {**entries, "a" * 64: other})
+            return result
+
+        with patch.object(self.ledger, "approval", side_effect=book_other_review):
+            self.ledger_stage("reserve")
+        self.assertTrue(self.files.get("held")["fresh"])
+        self.assertEqual(self.f.entries["a" * 64], other)
+        self.assertEqual(len(self.f.entries), 2)
+
     def assert_replaced_approval_blocks_reservation(self, *, automatic):
         self.run_stages("prepare", "identity")
         self.assertTrue(self.ledger_stage("authorize", automatic=automatic))
@@ -130,6 +148,7 @@ class OwnerSmokeTests(unittest.TestCase):
 
         def replaced(**kwargs):
             result = approval(**kwargs)
+            self.record["valid_until"] = "2026-11-30T00:00:00+00:00"
             self.f.oid = "2" * 40
             return result
 

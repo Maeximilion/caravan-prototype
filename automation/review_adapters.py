@@ -4,7 +4,7 @@ import base64
 import json
 import re
 
-from automation.review import REPOSITORY, SHA, require
+from automation.review import REPOSITORY, SHA, digest, require
 from automation.review_budget import integer, validate_entries
 from automation.review_collect import pages
 from automation.review_result import RejectedReview, checked_result, parse_result
@@ -41,9 +41,11 @@ class PrivateLedger:
         validate_entries(document["entries"])
         return oid, ref["node_id"], document["entries"]
 
-    def change(self, transition, *, expected_head=None):
+    def change(self, transition, *, expected_head=None, standing_grant=None):
         oid, branch_id, entries = self.snapshot()
-        require(expected_head is None or oid == expected_head, "ledger or owner approval changed; no dispatch")
+        if expected_head is not None and oid != expected_head:
+            require(standing_grant is not None and digest(self.approval_at(oid)) == standing_grant,
+                    "ledger or owner approval changed; no dispatch")
         updated = transition(entries)
         if updated == entries:
             return False
@@ -75,13 +77,16 @@ class PrivateLedger:
 
     def approval(self, *, with_head=False):
         oid, _, _ = self.snapshot()
+        record = self.approval_at(oid)
+        return (oid, record) if with_head else record
+
+    def approval_at(self, oid):
         obj = self.request("GET", f"repos/{self.host}/contents/review-approval.json?ref={oid}", None)
         require(obj["type"] == "file" and obj["encoding"] == "base64" and 0 < obj["size"] <= 16_384,
                 "private owner approval missing")
         raw = base64.b64decode("".join(obj["content"].splitlines()), validate=True)
         require(len(raw) == obj["size"], "approval is incomplete")
-        record = json.loads(raw)
-        return (oid, record) if with_head else record
+        return json.loads(raw)
 
 
 PROMPT = (

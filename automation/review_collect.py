@@ -16,6 +16,33 @@ TEXT_NAMES = {".gitignore", ".gitattributes", "LICENSE", "CODEOWNERS",
               ".githooks/pre-commit", ".githooks/pre-push"}
 
 
+def codex_dashboard(comment):
+    if comment["user"]["node_id"] != "BOT_kgDOC98s_g":
+        return None
+    header = "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 "
+    body = comment.get("body") or ""
+    if not body.startswith(header):
+        return None
+    line = body[len(header):].partition("\n")[0]
+    if not line.endswith(" -->"):
+        return None
+    try:
+        statuses = json.loads(line[:-4])
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(statuses, dict) or statuses.keys() != {"code_review", "security_review"}:
+        return None
+    fields = {"commit_sha", "status", "has_any_findings", "has_unresolved_findings"}
+    for item in statuses.values():
+        if (not isinstance(item, dict) or item.keys() != fields
+                or not isinstance(item["commit_sha"], str) or not SHA.fullmatch(item["commit_sha"])
+                or item["status"] not in ("queued", "pending", "running", "in_progress", "completed")
+                or any(item[key] is not None and type(item[key]) is not bool
+                       for key in ("has_any_findings", "has_unresolved_findings"))):
+            return None
+    return statuses
+
+
 def pages(fetch, path, *, key, expected=None, limit=3000):
     items = []
     seen = set()
@@ -186,6 +213,10 @@ def collect(pr, fetch, *, approved_paths, max_bytes, publisher_id=None, include_
         for row in rows:
             body = row["body"] or ""
             ours = bool(publisher_id) and row["user"]["node_id"] == publisher_id
+            dashboard = codex_dashboard(row) if name == "comments" else None
+            if dashboard and all(not (item["has_any_findings"] or item["has_unresolved_findings"])
+                                 for item in dashboard.values()):
+                continue
             if ours and (body.startswith("<!-- caravan-review:") or
                          row.get("pull_request_review_id") in own_review_ids):
                 if name == "reviews":

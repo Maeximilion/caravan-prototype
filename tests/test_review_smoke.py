@@ -27,7 +27,9 @@ class ReviewActivityTests(unittest.TestCase):
     head = "b" * 40
 
     def test_only_authenticated_current_head_activity_delays_collection(self):
-        state = {"code_review": {"commit_sha": self.head, "status": "running"}}
+        item = {"commit_sha": self.head, "status": "running", "has_any_findings": None,
+                "has_unresolved_findings": None}
+        state = {"code_review": item, "security_review": item}
         comment = {"id": 8, "user": {"node_id": "BOT_kgDOC98s_g"},
                    "body": "<!-- codex-pull-request-review-summary -->\n"
                            f"<!-- codex-review-state:v1 {json.dumps(state)} -->"}

@@ -19,12 +19,20 @@ class RejectionReason(StrEnum):
     INVALID_ANCHOR = "invalid_anchor"
 
 
+class LimitationCode(StrEnum):
+    MISSING_SOURCE = "missing_source"
+    LIVE_EVIDENCE = "live_evidence"
+    DIFF_CONTEXT = "diff_context"
+    OTHER_BLOCKER = "other_blocker"
+
+
 class RejectedReview(ValueError):
     """Content-free rejection that can be recorded alongside verified usage."""
 
-    def __init__(self, reason):
+    def __init__(self, reason, *, limitation_codes=()):
         super().__init__(reason.value)
         self.reason = reason
+        self.limitation_codes = limitation_codes
 
 
 def unique_fields(pairs):
@@ -74,7 +82,8 @@ def checked_result(response, allowed_lines):
             or any(not isinstance(item, str) for item in response["limitations"])):
         raise RejectedReview(RejectionReason.INVALID_SCHEMA)
     if response["limitations"]:
-        raise RejectedReview(RejectionReason.LIMITATIONS)
+        codes = tuple(code.value for code in LimitationCode if code.value in response["limitations"])
+        raise RejectedReview(RejectionReason.LIMITATIONS, limitation_codes=codes)
     if not response["complete"]:
         raise RejectedReview(RejectionReason.INCOMPLETE)
     coverage = response["coverage"]

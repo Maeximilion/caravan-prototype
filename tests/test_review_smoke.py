@@ -91,7 +91,7 @@ class OwnerSmokeTests(unittest.TestCase):
         self.ledger_stage("record-pilot")
         self.ledger_stage("record-pilot")
         self.assertTrue(self.f.entries[original["identifier"]]["published"])
-        with patch.object(self.files, "get", return_value=fresh_head):
+        with patch.object(self.files, "get", return_value=fresh_head), patch.object(self.files, "put"):
             self.assertTrue(self.ledger_stage("authorize"))
         with patch.object(self.files, "get", return_value={**original, "identifier": "f" * 64}):
             self.assertFalse(self.ledger_stage("authorize"))
@@ -106,6 +106,45 @@ class OwnerSmokeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pilot"):
             self.ledger_stage("reserve")
         self.assertEqual(self.f.model_calls, 0)
+
+    def test_exhausted_output_is_settled_once_without_publishing_or_unlocking_the_pilot(self):
+        self.standing()
+        f = self.f
+        f.config.update(input_token_bound=100_000, output_token_limit=4096)
+        self.record["config_digest"] = review.digest(f.config)
+        model = f.model
+
+        def truncated(*args):
+            response = model(*args)
+            response.update(stop_reason="max_tokens",
+                            content=[{"type": "thinking", "thinking": "private-truncated", "signature": "fixture"}],
+                            usage={"input_tokens": 70_000, "output_tokens": 4096, "service_tier": "standard"})
+            return response
+
+        f.model = truncated
+        for _ in range(2):
+            with tempfile.TemporaryDirectory() as directory:
+                self.files = StageFiles(Path(directory))
+                self.run_stages("prepare")
+                packet = self.files.get("packet")
+                self.assertTrue(self.ledger_stage("authorize"))
+                self.run_stages("identity", "reserve", "refresh", "infer")
+                with self.assertRaisesRegex(ValueError, "max_tokens"):
+                    self.run_stages("settle")
+                with self.assertRaises(FileNotFoundError):
+                    self.run_stages("publish")
+                with self.assertRaises(FileNotFoundError):
+                    self.ledger_stage("record-pilot")
+        key, entry = next(iter(f.entries.items()))
+        self.assertEqual((entry["actual"], f.model_calls, f.posts), (180_960, 1, []))
+        receipt = self.ledger.load(key)
+        self.assertEqual(receipt["incomplete_reason"], "max_tokens")
+        self.assertNotIn("output", receipt)
+        self.assertNotIn("private-truncated", json.dumps(receipt))
+        self.assertNotIn("published", entry)
+        new_head = dict(packet, identifier="c" * 64, manifest={**packet["manifest"], "head": "e" * 40})
+        with patch.object(self.files, "get", return_value=new_head):
+            self.assertFalse(self.ledger_stage("authorize"))
 
     def test_automatic_work_rejects_revision_only_grant_and_excess_cost(self):
         self.run_stages("prepare", "identity")

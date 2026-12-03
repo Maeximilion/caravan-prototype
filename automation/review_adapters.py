@@ -115,14 +115,16 @@ def ask_messages(post, model, input_bound, output_limit, manifest, allowed_lines
             "output_config": {"format": {"type": "json_schema", "schema": result_schema()}},
             "messages": [{"role": "user", "content": json.dumps(manifest, ensure_ascii=False)}]}
     response = post("/v1/messages", {"anthropic-version": "2026-10-21"}, body)
+    stop = response["stop_reason"]
     require(response["type"] == "message" and response["role"] == "assistant"
-            and response["model"] == model and response["stop_reason"] == "end_turn"
-            and response["id"], "response model, identity or stop reason is invalid")
+            and response["model"] == model and stop in ("end_turn", "max_tokens", "refusal")
+            and isinstance(response["id"], str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", response["id"]),
+            "response model, identity or stop reason is invalid")
     blocks, usage = response["content"], response["usage"]
-    # The single-turn review keeps only the final text, even when the model thinks first.
-    require(isinstance(blocks, list) and blocks and all(isinstance(block, dict) for block in blocks)
-            and blocks[-1].get("type") == "text", "unexpected output blocks")
-    for block in blocks[:-1]:
+    require(isinstance(blocks, list) and all(isinstance(block, dict) for block in blocks),
+            "unexpected output blocks")
+    has_text = bool(blocks) and blocks[-1].get("type") == "text"
+    for block in (blocks[:-1] if has_text else blocks):
         if block.get("type") == "thinking":
             require(isinstance(block.get("thinking"), str)
                     and isinstance(block.get("signature"), str) and block["signature"],
@@ -139,13 +141,21 @@ def ask_messages(post, model, input_bound, output_limit, manifest, allowed_lines
             and usage.get("inference_geo") in (None, "global")
             and not any((usage.get("server_tool_use") or {}).values()),
             "unexpected billing tier, region or tools")
-    text = blocks[-1].get("text")
-    require(isinstance(text, str) and not prohibited("model-output.txt", text.encode()),
-            "unsafe or invalid model output")
-    output = json.loads(text)
-    checked_result(output, allowed_lines)
-    return output, {"response_id": response["id"], "model": model,
-                    "input_tokens": usage["input_tokens"], "output_tokens": usage["output_tokens"]}
+    receipt = {"usage": {"response_id": response["id"], "model": model,
+                         "input_tokens": usage["input_tokens"], "output_tokens": usage["output_tokens"]}}
+    if stop != "end_turn":
+        return {**receipt, "incomplete_reason": stop}
+    require(has_text, "unexpected output blocks")
+    try:
+        text = blocks[-1].get("text")
+        require(isinstance(text, str) and not prohibited("model-output.txt", text.encode()),
+                "unsafe or invalid model output")
+        output = json.loads(text)
+        checked_result(output, allowed_lines)
+    except (ValueError, RecursionError):
+        # A rejected review can still have verified billable usage. Discard its content.
+        return {**receipt, "incomplete_reason": "invalid_review"}
+    return {**receipt, "output": output}
 
 
 def quoted(text):

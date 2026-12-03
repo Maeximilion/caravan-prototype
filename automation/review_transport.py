@@ -15,7 +15,9 @@ def json_request(host, method, path, headers, body, *, connect=http.client.HTTPS
     require(host in ("api.github.com", "api.anthropic.com") and path.startswith("/")
             and not path.startswith("//") and not any(ord(c) < 32 for c in path),
             "unexpected transport destination")
-    connection = connect(host, timeout=90)
+    # A full model response may take several minutes within the protected job.
+    inference = host == "api.anthropic.com" and method == "POST" and path == "/v1/messages"
+    connection = connect(host, timeout=480 if inference else 90)
     try:
         payload = json.dumps(body, separators=(",", ":"), allow_nan=False).encode() if body is not None else None
         connection.request(method, path, body=payload, headers=headers)
@@ -65,12 +67,26 @@ def validate_workspace_id(workspace_id):
             "invalid Anthropic workspace identifier")
 
 
-def messages_transport(key, *, workspace_id=None, send=json_request):
-    require(isinstance(key, str) and key, "inference credential required")
+def provider_headers(key, workspace_id):
+    require(isinstance(key, str) and key and key.isascii() and key.isprintable()
+            and key.strip() == key, "provider credential unavailable or invalid")
     fixed_headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     if workspace_id is not None:
         validate_workspace_id(workspace_id)
         fixed_headers["anthropic-workspace-id"] = workspace_id
+    return fixed_headers
+
+
+def verify_model_access(key, workspace_id, model, *, send=json_request):
+    headers = provider_headers(key, workspace_id)
+    require(isinstance(model, str) and re.fullmatch(r"[a-z0-9-]+", model), "invalid model identifier")
+    response = send("api.anthropic.com", "GET", "/v1/models/" + model,
+                    {**headers, "anthropic-version": "2026-10-21"}, None)
+    require(response.get("type") == "model" and response.get("id") == model, "approved model unavailable")
+
+
+def messages_transport(key, *, workspace_id=None, send=json_request):
+    fixed_headers = provider_headers(key, workspace_id)
 
     def post(path, headers, body):
         require(path == "/v1/messages" and headers == {"anthropic-version": "2026-10-21"}

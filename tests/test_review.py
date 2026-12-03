@@ -223,8 +223,11 @@ class PreparationTests(unittest.TestCase):
 
     def test_rejects_policy_escalation_or_denied_gate(self):
         policy = review.read_policy("review-policy.json")
-        self.assertIn("configured", review.inspect_policy(policy))
-        self.assertIn("awaits", review.inspect_policy(dict(policy, mode="metadata-only")))
+        self.assertIn("configured", review.inspect_policy(dict(policy, mode="approved-inference")))
+        self.assertIn("paused", review.inspect_policy(dict(policy, mode="metadata-only")))
+        self.assertLessEqual(maximum_cost(policy["input_token_bound"], policy["output_token_limit"],
+                                          policy["input_price_per_million_microusd"],
+                                          policy["output_price_per_million_microusd"]), 2_250_000)
         with self.assertRaises(ValueError):
             review.inspect_policy(dict(policy, mode="live"))
         def denied(pr, paths):

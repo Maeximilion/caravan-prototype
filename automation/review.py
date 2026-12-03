@@ -230,7 +230,7 @@ def inspect_policy(policy):
         from automation.review_attempt import validate_config
         validate_config(policy)
         return "Owner smoke is configured; this metadata job performs no inference."
-    return "Claude review awaits verified access, a shared budget ledger and a live publisher."
+    return "Paid reviews are paused. PR metadata validation remains available."
 
 
 def verify_gate(pr, paths, policy, registry, fetch):

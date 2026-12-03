@@ -1,5 +1,8 @@
-name: Owner review smoke
+name: PR review
 on:
+  workflow_run:
+    workflows: ["PR validation"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr:
@@ -10,34 +13,49 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: owner-review-${{ inputs.pr }}
-  cancel-in-progress: false
-
 env:
   PR_NUMBER: ${{ inputs.pr }}
 
 jobs:
   policy:
+    name: Review metadata and policy
     if: >-
       github.repository == 'Maeximilion/roads-of-jade' &&
       github.ref == 'refs/heads/main' &&
-      github.actor == 'Maeximilion' && github.triggering_actor == 'Maeximilion'
+      ((github.event_name == 'workflow_dispatch' &&
+        github.actor == 'Maeximilion' && github.triggering_actor == 'Maeximilion') ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
     outputs:
       enabled: ${{ steps.policy.outputs.enabled }}
+      pr: ${{ steps.policy.outputs.pr }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - id: policy
+        env:
+          METADATA_TOKEN: ${{ github.token }}
         run: python3 -m automation.review_smoke enabled
 
   smoke:
+    name: Run protected review stages
     needs: policy
     if: needs.policy.outputs.enabled == 'true'
+    concurrency:
+      group: owner-review-${{ needs.policy.outputs.pr }}
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: review-api
@@ -46,6 +64,8 @@ jobs:
       actions: read
       pull-requests: read
       issues: read
+    env:
+      VALIDATED_PR_NUMBER: ${{ needs.policy.outputs.pr }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -61,6 +81,11 @@ jobs:
           LEDGER_TOKEN: ${{ secrets.REVIEW_LEDGER_TOKEN }}
           REVIEW_LEDGER_HOST: ${{ secrets.REVIEW_LEDGER_HOST }}
         run: python3 -m automation.review_smoke authorize
+      - name: Verify provider key and model access before reserving
+        if: steps.authorization.outputs.proceed == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python3 -m automation.review_smoke provider-access
       - name: Mint a repository-scoped publisher token
         if: steps.authorization.outputs.proceed == 'true'
         id: publisher

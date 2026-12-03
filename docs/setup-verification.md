@@ -28,7 +28,7 @@ On 2 December 2026 the registry matched 84 issues in 12 milestones, with five pr
 
 The branch-only deployment rule is scoped to the environment `review-api`. To repeat the marker test, use a fresh disposable value under `REVIEW_BOUNDARY_SENTINEL` and remove it after testing. All publicly visible diagnostics omit its value. Actual provider keys and privileged tokens belong only in the protected environment.
 
-Review preparation, real provider prerequisites and the shared budget boundary are documented in [the review guide](review.md). No paid review has been verified. A green metadata or test run counts only for the check that produced it.
+Review preparation, real provider prerequisites and the shared budget boundary are documented in [the review guide](review.md). The [pilot on PR #110](https://github.com/Maeximilion/roads-of-jade/actions/runs/46997731018) reached the provider and exhausted its 4,096-token output allowance. Usage was reconciled in the private ledger. The run produced no verified GitHub review. Paid execution is paused. A green metadata or test run counts only for the check that produced it.
 
 ## Windows toolchain
 

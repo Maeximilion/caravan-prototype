@@ -1,17 +1,14 @@
 {
   "schema_version": 1,
   "gate": "G02",
-  "decision": "package_authorized",
+  "decision": "accepted",
   "date": "2026-12-03",
   "owner": "Maeximilion",
-  "record": "https://github.com/Maeximilion/roads-of-jade/issues/21#issuecomment-7387233116",
-  "reviewed_main_sha": "18bd6dd3144536c21af936a6685fb33cec7d51c7",
-  "completed_packages": [
-    {"id": "MMO-G02-04", "issue": 18}
-  ],
-  "next_packages": [
-    {"id": "MMO-G02-07", "issue": 21}
-  ],
-  "package_selection_authority": "The owner delegates package selection, sequencing, dependency changes and parallel work within an active gate to the project coordinator. Gate acceptance, gate activation and reserved creative decisions remain with the owner.",
-  "previous_decision": "https://github.com/Maeximilion/roads-of-jade/blob/361253774637a266c036ccdea4179c3d305eac37/governance/decision.json"
+  "record": "https://github.com/Maeximilion/roads-of-jade/issues/21#issuecomment-7392918960",
+  "reviewed_main_sha": "849a506e6b93331044212b818d393d06f9db25c5",
+  "completed_package": {
+    "id": "MMO-G02-07",
+    "issue": 21
+  },
+  "previous_decision": "https://github.com/Maeximilion/roads-of-jade/blob/849a506e6b93331044212b818d393d06f9db25c5/governance/decision.json"
 }

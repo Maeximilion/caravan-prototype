@@ -1,6 +1,8 @@
 import base64
+from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 from functools import partial
+from io import StringIO
 import json
 from pathlib import Path
 import tempfile
@@ -230,6 +232,44 @@ class OwnerSmokeTests(unittest.TestCase):
         new_head = dict(packet, identifier="c" * 64, manifest={**packet["manifest"], "head": "e" * 40})
         with patch.object(self.files, "get", return_value=new_head):
             self.assertFalse(self.ledger_stage("authorize"))
+
+    def test_invalid_provider_review_is_diagnosed_after_private_settlement(self):
+        f = self.f
+        f.config.update(input_token_bound=100_000, output_token_limit=14_000)
+        self.owner_pilot()
+        model = f.model
+
+        def incorrect_coverage(*args):
+            response = model(*args)
+            output = json.loads(response["content"][0]["text"])
+            output["coverage"] = ["private-fixture-invalid-path.md"]
+            response["content"][0]["text"] = json.dumps(output)
+            response["usage"].update(input_tokens=16_396, output_tokens=3_056)
+            return response
+
+        f.model = incorrect_coverage
+        log = StringIO()
+        with redirect_stdout(log):
+            self.run_stages(*REVIEW_STAGES[:5])
+            with self.assertRaisesRegex(ValueError, r"^Review incomplete \(invalid_review/path_coverage\)\.$"):
+                self.run_stages("settle")
+        key, entry = next(iter(f.entries.items()))
+        receipt = self.ledger.load(key)
+        self.assertEqual(receipt["invalid_review_reason"], "path_coverage")
+        self.assertEqual((entry["actual"], f.model_calls, f.posts), (63_352, 1, []))
+        self.assertNotIn("private-fixture-invalid-path.md", log.getvalue() + json.dumps(entry))
+        with self.assertRaises(FileNotFoundError):
+            self.run_stages("publish")
+
+        # A receipt already written by the previous controller carries no detailed reason.
+        del f.entries[key]["receipt"]["invalid_review_reason"]
+        oid = f.oid
+        with tempfile.TemporaryDirectory() as directory:
+            self.files = StageFiles(Path(directory))
+            self.run_stages(*REVIEW_STAGES[:5])
+            with self.assertRaisesRegex(ValueError, r"^Review incomplete \(invalid_review\)\.$"):
+                self.run_stages("settle")
+        self.assertEqual((f.oid, f.model_calls, f.posts), (oid, 1, []))
 
     def test_automatic_work_rejects_revision_only_grant_and_excess_cost(self):
         self.run_stages("prepare", "identity")

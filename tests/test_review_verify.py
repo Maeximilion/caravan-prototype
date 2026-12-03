@@ -129,7 +129,8 @@ class VerifyReviewTests(unittest.TestCase):
         with patch("automation.review_attempt.PROMPT", "different prompt"), \
              self.assertRaisesRegex(ValueError, "fingerprint"):
             self.verify()
-        with patch.dict(self.f.config, prompt_version=2), self.assertRaisesRegex(ValueError, "fingerprint"):
+        next_version = self.f.config["prompt_version"] + 1
+        with patch.dict(self.f.config, prompt_version=next_version), self.assertRaisesRegex(ValueError, "fingerprint"):
             self.verify()
         with patch.dict(self.f.pr, title="Edited"), self.assertRaisesRegex(ValueError, "fingerprint"):
             self.verify()

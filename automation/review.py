@@ -234,7 +234,7 @@ def inspect_policy(policy):
         validate_config(policy)
         if policy["mode"] == OWNER_PILOT:
             return "Owner pilot is configured. Automatic events only verify metadata."
-        return "Owner smoke is configured; this metadata job performs no inference."
+        return "Automatic PR reviews are configured. This metadata check performs no inference."
     return "Paid reviews are paused. PR metadata validation remains available."
 
 

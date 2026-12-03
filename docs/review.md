@@ -24,6 +24,39 @@ The command uses GitHub reads and prints one JSON record. Exit 0 and state `veri
 
 Exit 2 and state `action_required` mean the evidence could not be verified or the app reported findings. Use the reported review ID and finding locations for maintainer triage. The owner still needs to define what evidence can clear a reported finding on the same revision. The check currently requires a review with zero findings for exit 0. Changes to the title, description or reviewed discussion can also invalidate the fingerprint. If the revision was already claimed, take the evidence to the owner for a disposition.
 
+## Recover an interrupted review
+
+1. Start with GitHub reads from a trusted checkout of current `main`. With `REVIEW_LEDGER_HOST` set as above, run `python -B -m automation.review_verify $Pr`. Read the failed **PR review** attempt with `gh run view $Run -R Maeximilion/roads-of-jade --attempt $Attempt --log`, using the PR number, run ID and attempt number for those variables. The message `Sending the reserved provider request.` records dispatch intent. Use the ledger and provider record to establish billing.
+2. Before considering a recovery dispatch, compute the current fingerprint. The verifier only returns it on `verified`. This PowerShell snippet uses the controller's subject and fingerprint checks with GitHub GETs and requires current successful PR validation.
+
+   ~~~powershell
+   $Pr = 123
+   @'
+   import json
+   import sys
+   from automation.review import get_json
+   from automation.review_attempt import snapshot
+   from automation.review_smoke import subject_from_github
+   from automation.review_verify import trusted_governance
+
+   pr = int(sys.argv[1])
+   base = get_json("git/ref/heads/main")["object"]["sha"]
+   governance = trusted_governance(base, get_json)
+   config = governance["review-policy.json"]
+   subject = lambda: subject_from_github(pr, base, get_json, config, governance=governance)
+   packet = snapshot(config, subject, get_json)
+   print(json.dumps(dict(base=base, head=packet["manifest"]["head"], fingerprint=packet["identifier"])))
+   '@ | python -B - $Pr
+   ~~~
+
+3. Open `review-budget.json` on `automation-state` in the approved private budget repository. Match the `entries` key to the computed fingerprint and `revision` to `[PR, base, head]`. Keep the ledger and provider evidence private. If the current fingerprint cannot be established or matched, stop and give the owner the run ID, known revision and reason.
+
+- **Complete receipt, interrupted publication.** The matching entry has a receipt with the same `fingerprint`, validated `output` and no `incomplete_reason`. With `actual: null`, the saved receipt still needs settlement and the verifier reports `review charge is unsettled or differs from verified usage`. For a settled receipt, `published review not confirmed on GitHub` means there is no unique matching app review. `summary not confirmed on GitHub` means the review and inline evidence match but the summary is missing, stale or duplicated. Escalate duplicate records, a mismatched review body or missing or altered inline findings. Once the receipt matches, confirm that `review-approval.json` still authorizes the current policy and packet. `owner-pilot` requires exact revision approval. A standing approval can apply in `approved-inference`. The owner can then dispatch `gh workflow run review-smoke.yml -R Maeximilion/roads-of-jade --ref main -f "pr=$Pr"`. It checks provider model metadata and publisher access, reuses the reservation, skips inference, settles idempotently and can add a missing review or repair its summary. Run the verifier again. An `external_review_findings` result calls for maintainer triage.
+- **Reservation only, charge unknown.** `actual` is `null` and the receipt is absent. The verifier reports `private review receipt missing`. Keep the full hold and give the owner the run and private provider evidence for reconciliation. The workflow has no supported release or receipt reconstruction command for this case.
+- **Settled incomplete review.** `actual` is set and the receipt carries `incomplete_reason`. The settle step reports `Review incomplete (...)` and `Usage settled. No publication or automatic retry.` The verifier reports the incomplete reason. Retain the charge and escalate to the owner. The revision is already claimed, including under a different fingerprint.
+
+The dispatch takes only a PR number. A new eligible revision can obtain a fresh reservation and incur a charge under a standing approval. Keep the approved revision, policy and review context stable through recovery. If any evidence differs, stop before dispatch.
+
 ## What runs on GitHub
 
 Once installed on the default branch, a successful `PR validation` wakes the read-only controller. It checks out the trusted main revision, reads the registered workflow and run back from GitHub, checks the run attempt, open PR, same-repository owner, target branch, base and head. It reads the jobs for that attempt and requires exactly one completed, successful job on that head for each required name, **policy-check** and **automation-tests**. If an attempt lacks either job, rerun all validation jobs. It paginates changed filenames including rename sources, calls the shared gate policy and rereads the PR and main before reporting. A failed gate, truncated list, stale revision or unavailable API stops preparation. When the live validation run has lost its PR association, GitHub's commit lookup can only resolve a delayed run as `skipped`. Both validation jobs must have succeeded in the exact run attempt. The lookup must return exactly one closed PR that matches the validation head and branch, the owner and repository, any association from the wakeup event, and a separate PR readback. Missing, ambiguous or conflicting evidence stops preparation. The job executes no PR code or artifacts and loads no deployment environment or model credentials. An issue comment or bot reply cannot start this workflow. For a paused governance resume, the controller reads the proposed policy as a verified blob and checks the exact owner comment, gate, base, head and narrow path list using the same functions as the PR gate.
@@ -69,7 +102,7 @@ An organization-scoped Developer API key requires the `anthropic-workspace-id` r
 
 For an explicitly approved pin, provide the workspace ID as `anthropic_workspace_id` in the private `review-approval.json`. Set `anthropic_workspace_digest` in the trusted review policy to `automation.review.digest(workspace_id)`, the SHA-256 of the JSON string including its quotes. Include the pin when calculating the approval's `config_digest`. Keep the raw ID in the private approval. Omit both workspace fields to use the scope of a workspace-scoped key.
 
-The smoke controller checks the private ID against the trusted digest before reserving and checks it again before inference. Changing the pin changes the review fingerprint and requires a fresh approval. The inference transport supplies the header from the validated ID. An approval mismatch or an extra request header stops the attempt before sending. The first billed request reached the approved workspace. GitHub has yet to receive a verified complete live review.
+The smoke controller checks the private ID against the trusted digest before reserving and checks it again before inference. Changing the pin changes the review fingerprint and requires a fresh approval. The inference transport supplies the header from the validated ID. An approval mismatch or an extra request header stops the attempt before sending. The first billed request reached the approved workspace.
 
 ## Rotate or revoke review credentials
 
@@ -99,8 +132,10 @@ The cost function covers only standard input and output tokens. Any enabled surc
 
 ## Evidence required before live activation
 
+An owner dispatch for PR #116 at `119a760` settled usage and published a complete review with one inline finding. GitHub read-back confirmed publication. Confirm automatic execution separately using a review triggered by successful PR validation. [Manual dispatch](https://github.com/Maeximilion/roads-of-jade/actions/runs/47064146939) · [Published review](https://github.com/Maeximilion/roads-of-jade/pull/116#pullrequestreview-6165892370)
+
 1. Record the allowed account and spend perimeter, other consumers, maximum provider exposure, disabled auto-top-up, agreed billing period, approved versioned model/prices and maximum in/out tokens. Missing evidence keeps paid calls disabled.
 2. Select one private ledger host for the shared pool. Bind the only authorized writer, persist reservations on `automation-state` by atomic compare-and-swap, then exercise actual conflict, settlement, duplicate, timeout and rollover behavior there. Historical entries and reservations survive failures.
 3. Verify `review-api` isolation on the actual repository. Record the successful trusted-main dummy test and the refused PR, branch-dispatch and tag deployments. All privileged tokens need the correct isolated environment. The owner personally supplies the real API credential only after those checks.
-4. Verify the separately credentialed deployment steps against the selected host, current provider account, independent publisher and actual rights. Bind trusted task-specific allowlisted context. The reservation must cover the model's entire verified context plus bounded output at the approved tariff. The smoke workflow serializes runs per PR and performs a full review for each new fingerprint. Binary provenance, a compatible incremental baseline, controlled paid retry, the final merge guard and live read-back still require separate evidence.
+4. Verify the separately credentialed deployment steps against the selected host, current provider account, independent publisher and actual rights. Bind trusted task-specific allowlisted context. The reservation must cover the model's entire verified context plus bounded output at the approved tariff. The smoke workflow serializes runs per PR and runs inference only after it confirms a fresh reservation. Binary provenance, a compatible incremental baseline, controlled paid retry and the final merge guard still require separate evidence.
 5. Within a committed reservation, run a small authorized real review and test an updated head, stale result and duplicate. Require an authentic complete review for the exact revision before enabling a required `claude-review` check. The owner or Codex acting under the standing merge authorization in [CONTRIBUTING.md](../CONTRIBUTING.md) merges the verified revision.

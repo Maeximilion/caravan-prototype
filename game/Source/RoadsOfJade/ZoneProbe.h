@@ -4,6 +4,7 @@
 #include "Engine/EngineBaseTypes.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
+#include "ZoneCommandState.h"
 #include "ZoneProbe.generated.h"
 
 class UNetConnection;
@@ -15,6 +16,7 @@ class AZoneProbeController : public APlayerController
 
 public:
     AZoneProbeController();
+    virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
     int32 GetAcceptedRequests() const { return AcceptedRequests; }
 
@@ -24,6 +26,25 @@ private:
 
     UFUNCTION(Client, Reliable)
     void ClientReceipt(int32 Sequence);
+
+    UFUNCTION(Server, Reliable)
+    void ServerMoveTo(int32 Destination);
+
+    UFUNCTION(Server, Reliable)
+    void ServerUseSupply(FName Target);
+
+    UFUNCTION(Client, Reliable)
+    void ClientZoneCommandResult(EZoneCommandResult Result, int32 Position, int32 Supplies);
+
+    bool CanRunZoneCommand() const;
+    void ReportZoneCommand(const TCHAR* Command, const FString& Input, EZoneCommandResult Result,
+        const FZoneCommandState& Before);
+    void SendNextZoneCommand();
+
+    FZoneCommandState CommandState;
+    int32 NextZoneCommand = 0;
+    bool bRunZoneCommands = false;
+    bool bWaitingForZoneResult = false;
 
     float UntilProbe = 0.0f;
     int32 SentRequests = 0;

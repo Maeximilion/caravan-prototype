@@ -13,6 +13,17 @@ import time
 GAME = Path(__file__).resolve().parents[1] / "game"
 ZONE = "/Engine/Maps/Entry"
 PEERS = ("ClientA", "ClientB")
+# Command, input, result, and server state (position, supplies) before and after.
+EXPECTED_COMMANDS = (
+    ("move", "3", "NotAdjacent", "0,1", "0,1"),
+    ("practice", "PracticePost", "TargetOutOfReach", "0,1", "0,1"),
+    ("move", "1", "Moved", "0,1", "1,1"),
+    ("practice", "DecorativePost", "IneligibleTarget", "1,1", "1,1"),
+    ("practice", "PracticePost", "SupplyUsed", "1,1", "1,0"),
+    ("practice", "PracticePost", "NoSupplies", "1,0", "1,0"),
+    ("move", "-1", "OutsidePath", "1,0", "1,0"),
+    ("practice", "EmptyStand", "UnknownTarget", "1,0", "1,0"),
+)
 
 
 def markers(log, kind):
@@ -37,7 +48,36 @@ def wait_for(check, processes, deadline):
     raise RuntimeError("Timed out waiting for the expected Unreal log markers")
 
 
-def verify_results(logs, processes):
+def verify_commands(logs, processes):
+    server_records = markers(logs["Server"], "COMMAND")
+    if any(record.get("name") not in PEERS for record in server_records):
+        raise RuntimeError(f"Unexpected player in server command evidence: {server_records}")
+
+    evidence = {}
+    complete = True
+    for peer in PEERS:
+        records = [record for record in server_records if record["name"] == peer]
+        expected = [
+            dict(name=peer, command=command, input=value, result=result, before=before, after=after)
+            for command, value, result, before, after in EXPECTED_COMMANDS
+        ]
+        if records != expected[:len(records)]:
+            raise RuntimeError(f"{peer} server command evidence differs from expected transitions: {records}")
+
+        receipts = markers(logs[peer], "COMMAND_RECEIPT")
+        expected_receipts = [
+            dict(pid=str(processes[peer].pid), name=peer, result=row["result"], state=row["after"])
+            for row in expected
+        ]
+        if receipts != expected_receipts[:len(receipts)]:
+            raise RuntimeError(f"{peer} client command evidence differs from expected receipts: {receipts}")
+
+        complete &= len(records) == len(receipts) == len(expected)
+        evidence[peer] = records
+    return evidence if complete else None
+
+
+def verify_results(logs, processes, *, commands=False):
     windows = markers(logs["Server"], "WINDOW")
     rows = markers(logs["Server"], "BYTES")
     counters = {row["name"]: row for row in rows}
@@ -80,7 +120,13 @@ def verify_results(logs, processes):
             raise RuntimeError(f"Unexpected client observation: {observation}")
         clients[peer] = {"pid": int(observation["pid"]), "last_observed_receipt": int(observation["receipt"])}
 
-    return {"zone": ZONE, "window": window, "connections": connections, "clients": clients}
+    result = {"zone": ZONE, "window": window, "connections": connections, "clients": clients}
+    if commands:
+        evidence = verify_commands(logs, processes)
+        if evidence is None:
+            return None
+        result["commands"] = evidence
+    return result
 
 
 def run_probe(args, run_dir):
@@ -89,6 +135,8 @@ def run_probe(args, run_dir):
     processes = {}
     deadline = time.monotonic() + args.timeout
     common = ["-unattended", "-nosplash", "-nosound", "-forcelogflush"]
+    if args.commands:
+        common.append("-RojZoneCommands")
     if args.editor:
         exe = args.editor.resolve()
         project = str(GAME / "RoadsOfJade.uproject")
@@ -140,7 +188,7 @@ def run_probe(args, run_dir):
             url = f"127.0.0.1:{args.port}?Name={name}"
             mode = ["-game"] if args.editor else []
             start(name, client_exe, [*client_prefix, url, *mode, *renderer, "-ExecCmds=t.MaxFPS 60"])
-        result = wait_for(lambda: verify_results(logs, processes), processes, deadline)
+        result = wait_for(lambda: verify_results(logs, processes, commands=args.commands), processes, deadline)
         result["server"] = {
             "pid": int(ready["pid"]),
             "mode": ready["mode"],
@@ -166,6 +214,7 @@ def main():
     parser.add_argument("--port", type=int, default=17777)
     parser.add_argument("--timeout", type=int, default=240, help="whole-run limit in seconds")
     parser.add_argument("--renderer", choices=("null", "d3d12"), default="null")
+    parser.add_argument("--commands", action="store_true", help="verify authoritative game commands as well")
     args = parser.parse_args()
     if not (1 <= args.port <= 65535) or args.timeout < 45:
         parser.error("port must be 1–65535 and timeout must be at least 45 seconds")

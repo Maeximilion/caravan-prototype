@@ -6,6 +6,8 @@
 #include "GameFramework/PlayerState.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogZoneProbe, Log, All);
 
@@ -29,6 +31,11 @@ int32 PeerIndex(const APlayerState* State)
     return INDEX_NONE;
 }
 
+FString CommandResultName(EZoneCommandResult Result)
+{
+    return StaticEnum<EZoneCommandResult>()->GetNameStringByValue(static_cast<int64>(Result));
+}
+
 double P95(const TArray<double>& Sorted)
 {
     return Sorted[FMath::CeilToInt(Sorted.Num() * 0.95) - 1];
@@ -38,6 +45,12 @@ double P95(const TArray<double>& Sorted)
 AZoneProbeController::AZoneProbeController()
 {
     PrimaryActorTick.bCanEverTick = true;
+}
+
+void AZoneProbeController::BeginPlay()
+{
+    Super::BeginPlay();
+    bRunZoneCommands = FParse::Param(FCommandLine::Get(), TEXT("RojZoneCommands"));
 }
 
 void AZoneProbeController::Tick(float DeltaSeconds)
@@ -73,6 +86,10 @@ void AZoneProbeController::ClientReceipt_Implementation(int32 Sequence)
         return;
     }
     ++ReceivedReceipts;
+    if (bRunZoneCommands && ReceivedReceipts == 1)
+    {
+        SendNextZoneCommand();
+    }
     if (const AGameStateBase* State = GetWorld()->GetGameState())
     {
         int32 PeerMask = 0;
@@ -90,6 +107,87 @@ void AZoneProbeController::ClientReceipt_Implementation(int32 Sequence)
             UE_LOG(LogZoneProbe, Display, TEXT("ROJ_CLIENT pid=%u name=%s zone=%s peers=ClientA,ClientB receipt=%d"),
                 FPlatformProcess::GetCurrentProcessId(), *PlayerState->GetPlayerName(),
                 *GetWorld()->GetOutermost()->GetName(), Sequence);
+        }
+    }
+}
+
+bool AZoneProbeController::CanRunZoneCommand() const
+{
+    return bRunZoneCommands && GetNetMode() == NM_DedicatedServer && GetNetConnection() && PlayerState;
+}
+
+void AZoneProbeController::ServerMoveTo_Implementation(int32 Destination)
+{
+    if (CanRunZoneCommand())
+    {
+        const FZoneCommandState Before = CommandState;
+        const EZoneCommandResult Result = CommandState.MoveTo(Destination);
+        ReportZoneCommand(TEXT("move"), FString::FromInt(Destination), Result, Before);
+    }
+}
+
+void AZoneProbeController::ServerUseSupply_Implementation(FName Target)
+{
+    if (CanRunZoneCommand())
+    {
+        const FZoneCommandState Before = CommandState;
+        const EZoneCommandResult Result = CommandState.UseSupply(Target);
+        ReportZoneCommand(TEXT("practice"), Target.ToString(), Result, Before);
+    }
+}
+
+void AZoneProbeController::ReportZoneCommand(const TCHAR* Command, const FString& Input,
+    EZoneCommandResult Result, const FZoneCommandState& Before)
+{
+    UE_LOG(LogZoneProbe, Display,
+        TEXT("ROJ_COMMAND name=%s command=%s input=%s result=%s before=%d,%d after=%d,%d"),
+        *PlayerState->GetPlayerName(), Command, *Input, *CommandResultName(Result),
+        Before.GetPosition(), Before.GetSupplies(), CommandState.GetPosition(), CommandState.GetSupplies());
+    ClientZoneCommandResult(Result, CommandState.GetPosition(), CommandState.GetSupplies());
+}
+
+void AZoneProbeController::ClientZoneCommandResult_Implementation(EZoneCommandResult Result,
+    int32 Position, int32 Supplies)
+{
+    if (bRunZoneCommands && bWaitingForZoneResult && PlayerState)
+    {
+        UE_LOG(LogZoneProbe, Display, TEXT("ROJ_COMMAND_RECEIPT pid=%u name=%s result=%s state=%d,%d"),
+            FPlatformProcess::GetCurrentProcessId(), *PlayerState->GetPlayerName(),
+            *CommandResultName(Result), Position, Supplies);
+        bWaitingForZoneResult = false;
+        SendNextZoneCommand();
+    }
+}
+
+void AZoneProbeController::SendNextZoneCommand()
+{
+    struct FCommand
+    {
+        const TCHAR* Target;
+        int32 Destination = 0;
+    };
+    static const FCommand Commands[] = {
+        {nullptr, 3},
+        {TEXT("PracticePost")},
+        {nullptr, 1},
+        {TEXT("DecorativePost")},
+        {TEXT("PracticePost")},
+        {TEXT("PracticePost")},
+        {nullptr, -1},
+        {TEXT("EmptyStand")},
+    };
+
+    if (NextZoneCommand < UE_ARRAY_COUNT(Commands))
+    {
+        const FCommand& Command = Commands[NextZoneCommand++];
+        bWaitingForZoneResult = true;
+        if (Command.Target)
+        {
+            ServerUseSupply(FName(Command.Target));
+        }
+        else
+        {
+            ServerMoveTo(Command.Destination);
         }
     }
 }

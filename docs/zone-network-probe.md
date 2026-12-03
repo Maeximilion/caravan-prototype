@@ -58,6 +58,8 @@ Every attempt preserves its logs under `game/Saved/Spike/run-*`, and every succe
 
 For a faster diagnostic while preparing a staged build, use `python automation/run_zone_probe.py --editor (Join-Path $engine 'Engine/Binaries/Win64/UnrealEditor.exe')`. That starts a headless dedicated server in the **Development Editor** executable with `-server` and two external editor executables with `-game`. The standalone route requires the built **Development Server** executable and verifies `UE_SERVER=1` in its runtime log.
 
+For the separate game-command scenario, see the [dedicated-server command probe](zone-command-probe.md).
+
 ## Measurement method
 
 - The server waits for two named connections that have both sent a valid request, then warms up for at least 5 seconds and samples for at least 30 seconds. Each client attempts one small reliable RPC every 0.2 game seconds. The authoritative controller enforces sequential request numbers and acknowledges each accepted request. Leaving or replacing either connection during sampling invalidates the run.

@@ -36,7 +36,7 @@ def markers(log, kind):
     ]
 
 
-def wait_for(check, processes, deadline):
+def wait_for(check, processes, deadline, *, idle=time.sleep, expected="the expected Unreal log markers"):
     while time.monotonic() < deadline:
         for name, process in processes.items():
             if process.poll() is not None:
@@ -44,8 +44,8 @@ def wait_for(check, processes, deadline):
         result = check()
         if result is not None:
             return result
-        time.sleep(0.25)
-    raise RuntimeError("Timed out waiting for the expected Unreal log markers")
+        idle(min(0.25, max(0, deadline - time.monotonic())))
+    raise RuntimeError(f"Timed out waiting for {expected}")
 
 
 def verify_commands(logs, processes):

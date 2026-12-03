@@ -115,6 +115,7 @@ jobs:
       - name: Request at most one reserved review
         if: steps.authorization.outputs.proceed == 'true'
         env:
+          METADATA_TOKEN: ${{ github.token }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: python3 -m automation.review_smoke infer
       - name: Save and settle the verified receipt

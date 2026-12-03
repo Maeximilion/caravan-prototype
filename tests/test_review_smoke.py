@@ -7,13 +7,13 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from automation import review
 from automation.review_adapters import PrivateLedger, finding_body, verify_publication
 from automation.review_attempt import publication_evidence, snapshot
-from automation.review_smoke import StageFiles, dispatch_identity, execute, main, subject_from_github
-from automation.review_transport import IDENTITY_QUERY, github_transport, messages_transport
+from automation.review_smoke import StageFiles, cli, dispatch_identity, execute, subject_from_github
+from automation.review_transport import IDENTITY_QUERY, github_transport, json_request, messages_transport
 from test_review_attempt import Fixture
 
 
@@ -338,47 +338,125 @@ class OwnerSmokeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "inline"):
             verify_publication(self.f.api.__getitem__, packet, receipt, "independent", evidence=evidence)
 
-    def test_workspace_header_from_smoke_entrypoint(self):
-        workspace_id = "wrkspc_SyntheticApproved12345"
+    def prepare_cli_inference(self, directory):
         now = datetime.now(timezone.utc)
         self.clock = lambda: now
         self.record.update(valid_from=(now - timedelta(minutes=1)).isoformat(),
                            valid_until=(now + timedelta(minutes=1)).isoformat())
         self.f.api["git/ref/heads/main"] = {"object": {"sha": self.f.base}}
-        sent_headers = []
+        self.files = StageFiles(Path(directory) / "caravan-review-1-1")
+        self.f.entries.clear()
+        self.run_stages("prepare", "identity", "reserve", "refresh")
 
-        def send(host, method, path, headers, body):
-            self.assertEqual((host, method, path), ("api.anthropic.com", "POST", "/v1/messages"))
-            sent_headers.append(headers)
+    def cli_infer(self, directory, github_send, provider_send, *, automatic=False):
+        env = dict(GITHUB_REPOSITORY=review.REPOSITORY, GITHUB_REF="refs/heads/main",
+                   GITHUB_WORKFLOW_REF=review.REPOSITORY + "/.github/workflows/review-smoke.yml@refs/heads/main",
+                   GITHUB_SHA=self.f.base, GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="1", RUNNER_TEMP=directory,
+                   ANTHROPIC_API_KEY="fixture-provider", METADATA_TOKEN="fixture-github")
+        if automatic:
+            env.update(GITHUB_EVENT_NAME="workflow_run", VALIDATED_PR_NUMBER="7")
+        else:
+            env.update(GITHUB_EVENT_NAME="workflow_dispatch", PR_NUMBER="7",
+                       GITHUB_ACTOR=review.OWNER, GITHUB_TRIGGERING_ACTOR=review.OWNER)
+        with (patch("automation.review_smoke.os") as process_os,
+              patch("automation.review_smoke.read_policy", return_value=self.f.config),
+              patch("automation.review_smoke.github_transport", side_effect=partial(github_transport, send=github_send)),
+              patch("automation.review_smoke.messages_transport",
+                    side_effect=partial(messages_transport, send=provider_send))):
+            process_os.environ = env
+            cli(["infer"])
+
+    def test_cli_sends_two_authenticated_reads_then_one_isolated_provider_request(self):
+        workspace_id = "wrkspc_SyntheticApproved12345"
+        endpoints = []
+
+        def github_send(host, method, path, headers, body):
+            endpoints.append((host, method, path))
+            self.assertEqual(headers["Authorization"], "Bearer fixture-github")
+            self.assertNotIn("anthropic-workspace-id", headers)
+            self.assertIsNone(body)
+            return self.f.api[path.removeprefix(f"/repos/{review.REPOSITORY}/")]
+
+        def provider_send(host, method, path, headers, body):
+            endpoints.append((host, method, path))
+            self.assertEqual(headers["Authorization"], "Bearer fixture-provider")
+            self.assertEqual(headers.get("anthropic-workspace-id"), workspace)
             return self.f.model(path, headers, body)
 
-        env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REPOSITORY=review.REPOSITORY,
-                   GITHUB_WORKFLOW_REF=review.REPOSITORY + "/.github/workflows/review-smoke.yml@refs/heads/main",
-                   GITHUB_REF="refs/heads/main", GITHUB_ACTOR=review.OWNER, GITHUB_TRIGGERING_ACTOR=review.OWNER,
-                   GITHUB_SHA=self.f.base, PR_NUMBER="7", GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="1",
-                   ANTHROPIC_API_KEY="fixture-key")
         identifiers = []
         for workspace in (None, workspace_id):
             with self.subTest(pinned=workspace is not None), tempfile.TemporaryDirectory() as directory:
-                self.files = StageFiles(Path(directory) / "caravan-review-1-1")
                 if workspace is not None:
+                    self.standing()
                     self.pin_workspace(workspace)
-                self.f.entries.clear()
-                self.run_stages("prepare", "identity", "reserve", "refresh")
-                with (patch("automation.review_smoke.os") as process_os,
-                      patch("automation.review_smoke.read_policy", return_value=self.f.config),
-                      patch("automation.review_smoke.json_request", side_effect=lambda *args: self.f.api[
-                          args[2].removeprefix(f"/repos/{review.REPOSITORY}/")]),
-                      patch("automation.review_smoke.messages_transport",
-                            side_effect=partial(messages_transport, send=send))):
-                    process_os.environ = dict(env, RUNNER_TEMP=directory)
-                    main(["infer"])
+                self.prepare_cli_inference(directory)
+                self.cli_infer(directory, github_send, provider_send, automatic=workspace is not None)
                 receipt = self.files.get("response")
                 identifiers.append(receipt["fingerprint"])
-                self.assertEqual(sent_headers[-1].get("anthropic-workspace-id"), workspace)
                 self.assertNotIn(workspace_id, str(receipt))
-        self.assertEqual(len(sent_headers), 2)
+        self.assertEqual(endpoints, [
+            ("api.github.com", "GET", f"/repos/{review.REPOSITORY}/pulls/7"),
+            ("api.github.com", "GET", f"/repos/{review.REPOSITORY}/git/ref/heads/main"),
+            ("api.anthropic.com", "POST", "/v1/messages"),
+        ] * 2)
         self.assertNotEqual(*identifiers)
+
+    def test_cli_aborts_before_provider_on_metadata_error_or_stale_revision(self):
+        self.standing()
+        for case, reason in (
+                ("http_status", "infer_pre_dispatch_github_metadata (HTTP 403)"),
+                ("untrusted_error", "infer_pre_dispatch_github_metadata"),
+                ("moved_head", "infer_pre_dispatch_validation"),
+                ("moved_main", "infer_pre_dispatch_validation")):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                self.prepare_cli_inference(directory)
+                connection = Mock()
+                connection.getresponse.return_value.status = 403
+
+                def github_send(host, method, path, headers, body):
+                    endpoint = path.removeprefix(f"/repos/{review.REPOSITORY}/")
+                    if case == "http_status" and endpoint == "git/ref/heads/main":
+                        return json_request(host, method, path, headers, body, connect=lambda *a, **k: connection)
+                    if case == "untrusted_error":
+                        raise ValueError("remote service returned HTTP 403 with sensitive details")
+                    if case == "moved_head" and endpoint == "pulls/7":
+                        return {**self.f.pr, "head": {**self.f.pr["head"], "sha": "e" * 40}}
+                    if case == "moved_main" and endpoint == "git/ref/heads/main":
+                        return {"object": {"sha": "e" * 40}}
+                    return self.f.api[endpoint]
+
+                provider_send = Mock()
+                log = StringIO()
+                with redirect_stdout(log), self.assertRaises(SystemExit) as stopped:
+                    self.cli_infer(directory, github_send, provider_send, automatic=True)
+                self.assertEqual(str(stopped.exception),
+                                 f"{reason}. This invocation stopped before the provider request. "
+                                 "Reservation retained; no automatic retry.")
+                self.assertNotIn("Sending the reserved provider request.", log.getvalue())
+                self.assertFalse((self.files.path / "dispatch-started").exists())
+                self.assertIsNone(next(iter(self.f.entries.values()))["actual"])
+                connection.getresponse.return_value.read.assert_not_called()
+                provider_send.assert_not_called()
+
+    def test_cli_provider_error_does_not_claim_a_pre_dispatch_stop(self):
+        self.standing()
+        for error in (TimeoutError("fixture response lost"), ValueError("remote service returned HTTP 503")):
+            with self.subTest(error=type(error)), tempfile.TemporaryDirectory() as directory:
+                self.prepare_cli_inference(directory)
+
+                def github_send(host, method, path, headers, body):
+                    return self.f.api[path.removeprefix(f"/repos/{review.REPOSITORY}/")]
+
+                provider_send = Mock(side_effect=error)
+                log = StringIO()
+                with redirect_stdout(log), self.assertRaises(SystemExit) as stopped:
+                    self.cli_infer(directory, github_send, provider_send, automatic=True)
+                self.assertEqual(str(stopped.exception),
+                                 "Review stage stopped. Verify the trusted evidence and reservation; no automatic retry.")
+                self.assertIn("Sending the reserved provider request.", log.getvalue())
+                self.assertTrue((self.files.path / "dispatch-started").exists())
+                self.assertIsNone(next(iter(self.f.entries.values()))["actual"])
+                provider_send.assert_called_once()
 
     def test_workspace_pin_must_match_private_approval_before_reserve(self):
         approved = "wrkspc_SyntheticApproved12345"
@@ -420,7 +498,7 @@ class OwnerSmokeTests(unittest.TestCase):
         self.record["anthropic_workspace_id"] = "wrkspc_WrongWorkspace123456"
         (self.files.path / "approval").unlink()
         self.files.put("approval", self.record)
-        with self.assertRaisesRegex(ValueError, "private approval workspace mismatch"):
+        with self.assertRaisesRegex(ValueError, "infer_pre_dispatch_validation"):
             self.run_stages("infer")
         self.pin_workspace("wrkspc_WrongWorkspace123456")
         (self.files.path / "approval").unlink()

@@ -1,6 +1,7 @@
 """Trusted PR review stages. Actions supplies the credentials for each stage separately."""
 
 from datetime import datetime, timedelta, timezone
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -18,8 +19,23 @@ from automation.review_attempt import (
     revision_eligible, settle_attempt, snapshot, standing_eligible, validate_config,
 )
 from automation.review_transport import (
-    IDENTITY_QUERY, github_transport, json_request, messages_transport, validate_workspace_id, verify_model_access,
+    IDENTITY_QUERY, github_transport, messages_transport, validate_workspace_id, verify_model_access,
 )
+
+
+class InferPreDispatchError(ValueError):
+    """A controlled stop in the current inference invocation, before the provider send path."""
+
+
+def read_dispatch_metadata(read, path):
+    try:
+        return read(path)
+    except (ValueError, OSError, HTTPException) as error:
+        status = re.fullmatch(r"remote service returned HTTP ([1-5][0-9]{2})", str(error))
+        label = "infer_pre_dispatch_github_metadata"
+        if status:
+            label += f" (HTTP {status[1]})"
+        raise InferPreDispatchError(label) from error
 
 
 def dispatch_identity(env):
@@ -213,16 +229,11 @@ def execute(stage, *, files, config, clock, current=None, ledger=None, provider_
     elif stage == "infer":
         if not held["fresh"]:
             return
-        now = clock()
-        workspace_id = validate_approval(files.get("approval"), packet, config, now)
-        age = now - datetime.fromisoformat(files.get("refresh"))
-        require(timedelta(0) <= age <= timedelta(minutes=2), "fresh dispatch verification required")
-        number, manifest = packet["number"], packet["manifest"]
-        validate_pr(read(f"pulls/{number}"), number, manifest["base"], manifest["head"])
-        require(read("git/ref/heads/main")["object"]["sha"] == manifest["base"], "base moved before dispatch")
-        provider = provider_for(workspace_id)
+        send_started = False
 
         def send(path, headers, body):
+            nonlocal send_started
+            send_started = True
             print("Sending the reserved provider request.", flush=True)
             try:
                 response = provider(path, headers, body)
@@ -233,8 +244,25 @@ def execute(stage, *, files, config, clock, current=None, ledger=None, provider_
             print("Provider returned a response. Verifying usage and review.", flush=True)
             return response
 
-        files.put("dispatch-started", identifier)
-        files.put("response", infer(config, packet, held, send, clock))
+        try:
+            now = clock()
+            workspace_id = validate_approval(files.get("approval"), packet, config, now)
+            age = now - datetime.fromisoformat(files.get("refresh"))
+            require(timedelta(0) <= age <= timedelta(minutes=2), "fresh dispatch verification required")
+            number, manifest = packet["number"], packet["manifest"]
+            validate_pr(read_dispatch_metadata(read, f"pulls/{number}"), number, manifest["base"], manifest["head"])
+            main_ref = read_dispatch_metadata(read, "git/ref/heads/main")
+            require(main_ref["object"]["sha"] == manifest["base"], "base moved before dispatch")
+            provider = provider_for(workspace_id)
+            files.put("dispatch-started", identifier)
+            response = infer(config, packet, held, send, clock)
+        except InferPreDispatchError:
+            raise
+        except (KeyError, TypeError, ValueError) as error:
+            if send_started:
+                raise
+            raise InferPreDispatchError("infer_pre_dispatch_validation") from error
+        files.put("response", response)
     elif stage == "settle":
         if held["fresh"]:
             ledger.save(identifier, files.get("response"))
@@ -276,12 +304,16 @@ def main(args):
     require(len(args) == 1, "expected one controller stage")
     stage = args[0]
     metadata_stage = stage in ("prepare", "refresh", "publish") or (automatic and stage == "enabled")
-    if metadata_stage:
-        reader = github_transport(os.environ["METADATA_TOKEN"], role="reader", repository=REPOSITORY)
+    if metadata_stage or stage == "infer":
+        reader = None
 
         def read(path):
+            nonlocal reader
+            if reader is None:
+                reader = github_transport(os.environ.get("METADATA_TOKEN"), role="reader", repository=REPOSITORY)
             return reader("GET", f"repos/{REPOSITORY}/{path}", None)
 
+    if metadata_stage:
         wakeup = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8")) if automatic else None
 
     if stage == "enabled":
@@ -342,11 +374,7 @@ def main(args):
         def provider_for(workspace_id):
             return messages_transport(os.environ["ANTHROPIC_API_KEY"], workspace_id=workspace_id)
         services["provider_for"] = provider_for
-        # The public prototype permits revision reads without passing a GitHub token to inference.
-        def public_read(path):
-            return json_request("api.github.com", "GET", f"/repos/{REPOSITORY}/{path}",
-                                {"User-Agent": "caravan-review-controller"}, None)
-        services["read"] = public_read
+        services["read"] = read
     result = execute(stage, files=files, config=config, clock=lambda: datetime.now(timezone.utc),
                      automatic=automatic, **services)
     if stage == "authorize":
@@ -361,16 +389,22 @@ def main(args):
     print(f"Completed review stage {stage}.")
 
 
-if __name__ == "__main__":
+def cli(args):
     try:
-        main(sys.argv[1:])
+        main(args)
+    except InferPreDispatchError as error:
+        sys.exit(f"{error}. This invocation stopped before the provider request. Reservation retained; no automatic retry.")
     except IncompleteReview as error:
         sys.exit(f"{error} Usage settled. No publication or automatic retry.")
     except Exception as error:
-        if sys.argv[1:] == ["provider-access"]:
+        if args == ["provider-access"]:
             reason = str(error)
             if reason not in ("provider credential unavailable or invalid", "approved model unavailable") and not re.fullmatch(
                     r"remote service returned HTTP [1-5][0-9]{2}", reason):
                 reason = "check the protected workspace, model and provider connectivity"
             sys.exit(f"Provider access check failed before reservation: {reason}. No inference.")
         sys.exit("Review stage stopped. Verify the trusted evidence and reservation; no automatic retry.")
+
+
+if __name__ == "__main__":
+    cli(sys.argv[1:])

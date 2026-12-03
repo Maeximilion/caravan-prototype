@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "mode": "owner-pilot",
+  "mode": "approved-inference",
   "candidate_model": "claude-sonnet-5-5",
   "approved_model": "claude-sonnet-5-5",
   "prompt_version": 1,

@@ -117,18 +117,44 @@ class OwnerSmokeTests(unittest.TestCase):
 
     def test_owner_pilot_cannot_reserve_against_replaced_approval_snapshot(self):
         self.owner_pilot()
+        self.assert_replaced_approval_blocks_reservation(automatic=False)
+
+    def test_automatic_review_cannot_reserve_against_replaced_approval_snapshot(self):
+        self.standing()
+        self.assert_replaced_approval_blocks_reservation(automatic=True)
+
+    def test_automatic_review_tolerates_unrelated_budget_update_before_reservation(self):
+        self.standing()
         self.run_stages("prepare", "identity")
-        self.assertTrue(self.ledger_stage("authorize", automatic=False))
+        self.assertTrue(self.ledger_stage("authorize"))
+        approval = self.ledger.approval
+        other = {"month": "2026-12", "maximum": 1000, "actual": 1000, "price_version": "fixture"}
+
+        def book_other_review(**kwargs):
+            result = approval(**kwargs)
+            self.ledger.change(lambda entries: {**entries, "a" * 64: other})
+            return result
+
+        with patch.object(self.ledger, "approval", side_effect=book_other_review):
+            self.ledger_stage("reserve")
+        self.assertTrue(self.files.get("held")["fresh"])
+        self.assertEqual(self.f.entries["a" * 64], other)
+        self.assertEqual(len(self.f.entries), 2)
+
+    def assert_replaced_approval_blocks_reservation(self, *, automatic):
+        self.run_stages("prepare", "identity")
+        self.assertTrue(self.ledger_stage("authorize", automatic=automatic))
         approval = self.ledger.approval
 
         def replaced(**kwargs):
             result = approval(**kwargs)
+            self.record["valid_until"] = "2026-11-30T00:00:00+00:00"
             self.f.oid = "2" * 40
             return result
 
         with patch.object(self.ledger, "approval", side_effect=replaced):
             with self.assertRaisesRegex(ValueError, "owner approval changed"):
-                self.ledger_stage("reserve", automatic=False)
+                self.ledger_stage("reserve", automatic=automatic)
         self.assertEqual((self.f.entries, self.f.model_calls), ({}, 0))
 
     def test_exact_approval_consumes_the_revision_even_after_incomplete_settlement(self):
@@ -547,9 +573,8 @@ class OwnerSmokeTests(unittest.TestCase):
                       "config_digest", "absolute_input_bound_evidence", "head", "valid_until"):
             with self.subTest(field=field), tempfile.TemporaryDirectory() as directory:
                 self.files = StageFiles(Path(directory))
-                self.ledger.approval = lambda: dict(self.record, **{field: False if "verified" in field else
-                                                                   "2020-01-01T00:00:00+00:00"})
-                with self.assertRaises(ValueError):
+                invalid = False if "verified" in field else "2020-01-01T00:00:00+00:00"
+                with patch.dict(self.record, {field: invalid}), self.assertRaises(ValueError):
                     self.run_stages("prepare", "identity", "reserve")
         self.assertEqual((self.f.entries, self.f.model_calls, self.f.posts), ({}, 0, []))
 

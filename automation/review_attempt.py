@@ -150,7 +150,7 @@ def reserve_attempt(config, packet, private_ledger, clock, *, grant=None, approv
                 updated[identifier]["pilot_grant"] = grant
         return updated
 
-    return {"fresh": private_ledger.change(hold, expected_head=approval_head), "month": month,
+    return {"fresh": private_ledger.change(hold, expected_head=approval_head, standing_grant=grant), "month": month,
             "identifier": identifier}
 
 

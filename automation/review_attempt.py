@@ -74,7 +74,8 @@ def snapshot(config, subject, read):
             "independent publisher required before reservation")
     manifest, lines = collect(pr, read, approved_paths=config["approved_paths"],
                               max_bytes=config["max_bytes"], publisher_id=config["publisher_id"],
-                              include_changed_text=config.get("include_changed_text") is True)
+                              include_changed_text=config.get("include_changed_text") is True,
+                              reference_paths_by_change=config.get("reference_paths_by_change"))
     identifier = fingerprint(repository=REPOSITORY, number=pr["number"], base=manifest["base"],
                              head=manifest["head"], policy=trusted_config_digest,
                              prompt=digest(PROMPT), manifest=digest(manifest), model=config["approved_model"])

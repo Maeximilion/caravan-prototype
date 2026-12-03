@@ -116,7 +116,17 @@ def inclusive_ranges(lines):
     return ranges
 
 
-def collect(pr, fetch, *, approved_paths, max_bytes, publisher_id=None, include_changed_text=False):
+def context_path(path):
+    if not isinstance(path, str) or "\\" in path or ":" in path:
+        return False
+    name = PurePosixPath(path)
+    return (name.as_posix() == path and not name.is_absolute() and ".." not in name.parts
+            and (name.suffix.lower() in TEXT_EXTENSIONS or path in TEXT_NAMES)
+            and not prohibited(path, b""))
+
+
+def collect(pr, fetch, *, approved_paths, max_bytes, publisher_id=None, include_changed_text=False,
+            reference_paths_by_change=None):
     """Include trusted context and, when authorized, verified changed text from the public repository."""
     number, base, head = pr["number"], pr["base"]["sha"], pr["head"]["sha"]
     require(type(number) is int and number > 0 and SHA.fullmatch(base) and SHA.fullmatch(head),
@@ -135,12 +145,18 @@ def collect(pr, fetch, *, approved_paths, max_bytes, publisher_id=None, include_
     require(changed == reported and changed and changed <= approved_paths,
             "trusted path scope or changed-file metadata is incomplete")
 
+    if reference_paths_by_change is not None:
+        require(isinstance(reference_paths_by_change, dict), "invalid reference path policy")
+        for trigger, references in reference_paths_by_change.items():
+            require(context_path(trigger) and isinstance(references, list) and references
+                    and all(context_path(path) for path in references), "invalid reference path policy")
+            # Only original tree changes select context, including rename sources.
+            if trigger in changed:
+                approved_paths.update(references)
+
     texts, room = {}, max_bytes
     for path in sorted(approved_paths):
-        require(isinstance(path, str) and PurePosixPath(path).as_posix() == path
-                and ".." not in PurePosixPath(path).parts and not path.startswith("/")
-                and (PurePosixPath(path).suffix.lower() in TEXT_EXTENSIONS or path in TEXT_NAMES)
-                and not prohibited(path, b"") and (path in left or path in right),
+        require(context_path(path) and (path in left or path in right),
                 "unknown or excluded context path")
         sides = {}
         for side, snapshot in (("base", left), ("head", right)):

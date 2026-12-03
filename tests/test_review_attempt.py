@@ -137,6 +137,138 @@ class Fixture:
                            clock=lambda: datetime(2026, 12, 1, tzinfo=timezone.utc))
 
 
+class ScopedReferenceTests(unittest.TestCase):
+    reference = ".github/workflows/review-smoke.yml"
+
+    def setUp(self):
+        self.f = Fixture()
+        self.base_tree = self.f.api[f"git/trees/{'c' * 40}?recursive=1"]["tree"]
+        self.head_tree = self.f.api[f"git/trees/{'d' * 40}?recursive=1"]["tree"]
+        self.mapping = {self.f.path: [self.reference]}
+        self.f.config["reference_paths_by_change"] = self.mapping
+
+    def add_text(self, tree, path, body, mode="100644"):
+        oid = hashlib.sha1(f"blob {len(body)}\0".encode() + body).hexdigest()
+        tree.append({"path": path, "type": "blob", "mode": mode, "sha": oid, "size": len(body)})
+        self.f.api[f"git/blobs/{oid}"] = {"sha": oid, "size": len(body), "encoding": "base64",
+                                         "content": base64.b64encode(body).decode()}
+
+    def packet(self):
+        f = self.f
+        return snapshot(f.config, lambda: (f.pr, review.digest(f.config)), f.api.__getitem__)
+
+    def test_exact_rule_expands_context_and_counts_full_manifest_bytes(self):
+        f = self.f
+        for tree in (self.base_tree, self.head_tree):
+            self.add_text(tree, self.reference, "name: Prüflauf\n".encode())
+        self.mapping[self.reference] = ["not-selected.md"]
+        packet = self.packet()
+        manifest = packet["manifest"]
+        self.assertEqual(manifest["text"][self.reference], dict(base="name: Prüflauf\n", head="name: Prüflauf\n"))
+        self.assertEqual(set(manifest["text"]), {f.path, self.reference})
+        self.assertEqual(set(manifest["diff"]), {f.path})
+        self.assertEqual(set(packet["lines"]), {f.path})
+        self.assertEqual(set(manifest["changed_lines"]), {f.path})
+        size = len(json.dumps(manifest, ensure_ascii=False).encode())
+        f.config["max_bytes"] = size - 1
+        with self.assertRaisesRegex(ValueError, "entire manifest"):
+            self.packet()
+        f.config["max_bytes"] = size
+        self.assertEqual(self.packet()["manifest"], manifest)
+        f.config.pop("reference_paths_by_change")
+        previous = self.packet()
+        self.assertEqual(set(previous["manifest"]["text"]), {f.path})
+        self.assertNotEqual(previous["identifier"], packet["identifier"])
+
+    def test_unrelated_change_and_pr_supplied_references_keep_original_scope(self):
+        f = self.f
+        self.mapping.clear()
+        self.mapping["other/docs/game.md"] = [self.reference]
+        f.pr.update(reference_paths_by_change={f.path: [self.reference]}, body=f"Read {self.reference}")
+        packet = self.packet()
+        f.config.pop("reference_paths_by_change")
+        self.assertEqual(packet["manifest"], self.packet()["manifest"])
+        self.assertEqual(set(packet["manifest"]["text"]), {f.path})
+
+    def test_deletion_and_both_rename_paths_can_trigger_reference_loading(self):
+        f = self.f
+        destination = "docs/renamed.md"
+        self.add_text(self.base_tree, self.reference, b"name: Review\n")
+        for status, trigger, target, patch in (
+            ("removed", f.path, f.path, "@@ -1 +0,0 @@\n-old"),
+            ("renamed", f.path, destination, "@@ -1 +1 @@\n-old\n+new"),
+            ("renamed", destination, destination, "@@ -1 +1 @@\n-old\n+new"),
+        ):
+            with self.subTest(status=status, trigger=trigger):
+                self.head_tree.clear()
+                self.add_text(self.head_tree, self.reference, b"name: Review\n")
+                item = {"filename": target, "status": status, "patch": patch}
+                if status == "renamed":
+                    self.add_text(self.head_tree, target, b"new\n")
+                    item["previous_filename"] = f.path
+                f.api["pulls/7/files" + f.page] = [item]
+                f.config["include_changed_text"] = True
+                f.config["reference_paths_by_change"] = {trigger: [self.reference]}
+                packet = self.packet()
+                self.assertEqual(packet["manifest"]["text"][self.reference],
+                                 {"base": "name: Review\n", "head": "name: Review\n"})
+                self.assertEqual(set(packet["lines"]), {target})
+                self.assertEqual(packet["lines"][target],
+                                 {"LEFT": [1], "RIGHT": [1] if status == "renamed" else []})
+
+    def test_reference_rule_cannot_authorize_an_unapproved_changed_path(self):
+        f = self.f
+        self.add_text(self.base_tree, self.reference, b"name: Old review\n")
+        self.add_text(self.head_tree, self.reference, b"name: New review\n")
+        f.pr["changed_files"] = 2
+        f.api["pulls/7/files" + f.page].append({
+            "filename": self.reference, "status": "modified",
+            "patch": "@@ -1 +1 @@\n-name: Old review\n+name: New review"})
+        with self.assertRaisesRegex(ValueError, "trusted path scope"):
+            self.packet()
+        f.config["include_changed_text"] = True
+        packet = self.packet()
+        self.assertEqual(packet["manifest"]["text"][self.reference],
+                         {"base": "name: Old review\n", "head": "name: New review\n"})
+        self.assertEqual(packet["lines"][self.reference], {"LEFT": [1], "RIGHT": [1]})
+
+    def test_removed_or_renamed_reference_is_read_at_its_original_path(self):
+        f = self.f
+        self.add_text(self.base_tree, self.reference, b"name: Review\n")
+        files = f.api["pulls/7/files" + f.page]
+        files.append({"filename": self.reference, "status": "removed", "patch": "@@ -1 +0,0 @@\n-name: Review"})
+        f.pr["changed_files"] = 2
+        f.config["include_changed_text"] = True
+        removed = self.packet()
+        self.assertEqual(removed["manifest"]["text"][self.reference], {"base": "name: Review\n"})
+        self.assertEqual(removed["lines"][self.reference], {"LEFT": [1], "RIGHT": []})
+        new_path = ".github/workflows/review-renamed.yml"
+        self.add_text(self.head_tree, new_path, b"name: Review\n")
+        files[-1] = {"filename": new_path, "previous_filename": self.reference, "status": "renamed"}
+        renamed = self.packet()
+        self.assertEqual(renamed["manifest"]["text"][self.reference], {"base": "name: Review\n"})
+        self.assertEqual(renamed["manifest"]["text"][new_path], {"head": "name: Review\n"})
+        self.assertEqual(set(renamed["lines"]), {f.path, new_path})
+        self.assertEqual(renamed["lines"][new_path], {"LEFT": [], "RIGHT": []})
+
+    def test_rejects_malformed_missing_or_ineligible_reference(self):
+        for reference in ("https://example.test/guide.md", "C:/outside.md", "../guide.md", "/guide.md",
+                          "private/guide.md", ".github\\workflows\\review-smoke.yml", ".env"):
+            with self.subTest(reference=reference), self.assertRaisesRegex(ValueError, "reference path policy"):
+                self.mapping[self.f.path] = [reference]
+                self.packet()
+        self.mapping[self.f.path] = self.reference
+        with self.assertRaisesRegex(ValueError, "reference path policy"):
+            self.packet()
+        self.mapping[self.f.path] = [self.reference]
+        with self.assertRaisesRegex(ValueError, "unknown or excluded context path"):
+            self.packet()
+        for tree in (self.base_tree, self.head_tree):
+            self.add_text(tree, self.reference, b"linked.yml", mode="120000")
+        with self.assertRaisesRegex(ValueError, "ineligible file or link"):
+            self.packet()
+
+
 class ReviewAttemptTests(unittest.TestCase):
     def test_private_host_digest_and_changed_text_with_trusted_context(self):
         f = Fixture()

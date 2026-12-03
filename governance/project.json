@@ -109,6 +109,36 @@
         "date": "2026-12-02",
         "reference": "https://github.com/Maeximilion/roads-of-jade/pull/97"
       }
+    },
+    "MMO-G01-06": {
+      "accepted": {
+        "date": "2026-12-03",
+        "reference": "https://github.com/Maeximilion/roads-of-jade/pull/121"
+      }
+    },
+    "MMO-G01-07": {
+      "accepted": {
+        "date": "2026-12-03",
+        "reference": "https://github.com/Maeximilion/roads-of-jade/issues/14#issuecomment-7375737012"
+      }
+    },
+    "MMO-G02-01": {
+      "accepted": {
+        "date": "2026-12-03",
+        "reference": "https://github.com/Maeximilion/roads-of-jade/pull/124"
+      }
+    },
+    "MMO-G02-02": {
+      "accepted": {
+        "date": "2026-12-03",
+        "reference": "https://github.com/Maeximilion/roads-of-jade/pull/126"
+      }
+    },
+    "MMO-G02-05": {
+      "accepted": {
+        "date": "2026-12-03",
+        "reference": "https://github.com/Maeximilion/roads-of-jade/pull/127"
+      }
     }
   }
 }

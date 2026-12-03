@@ -15,6 +15,7 @@ CAS = """mutation SaveLedger($input: CreateCommitOnBranchInput!) {
 }"""
 BRANCH = "automation-state"
 LEDGER = "review-budget.json"
+SUMMARY_MARKER = "<!-- caravan-review:summary -->\n"
 
 
 class PrivateLedger:
@@ -168,27 +169,40 @@ def quoted(text):
     return "<pre>" + safe + "</pre>"
 
 
-def verify_publication(request, packet, receipt, publisher_id):
+def review_marker(fingerprint):
+    return f"<!-- caravan-review:{fingerprint} -->\n"
+
+
+def review_body(fingerprint, output, evidence):
+    info = quoted(json.dumps(evidence, ensure_ascii=False, sort_keys=True))
+    return review_marker(fingerprint) + quoted(output["summary"]) + "\n" + info
+
+
+def verify_publication(read, packet, receipt, publisher_id, *, evidence):
     """Read back the committed review, its inline findings, and the current summary."""
     number, head, identifier = packet["number"], packet["manifest"]["head"], packet["identifier"]
-    def read(path):
-        return request("GET", f"repos/{REPOSITORY}/{path}", None)
-    marker = f"<!-- caravan-review:{identifier} -->\n"
+    marker = review_marker(identifier)
     reviews = [r for r in pages(read, f"pulls/{number}/reviews", key="id")
-               if r["user"]["node_id"] == publisher_id and r["commit_id"] == head
-               and r["state"] == "COMMENTED" and (r["body"] or "").startswith(marker)]
+               if r["user"]["node_id"] == publisher_id and (r["body"] or "").startswith(marker)]
     require(len(reviews) == 1, "published review not confirmed on GitHub")
     review = reviews[0]
+    expected_body = review_body(identifier, receipt["output"], evidence)
+    require(review["commit_id"] == head and review["state"] == "COMMENTED"
+            and review["body"] == expected_body, "published review differs from the private receipt")
     # The PR-wide endpoint includes line and side. The review-specific one can omit both.
     comments = [c for c in pages(read, f"pulls/{number}/comments", key="id")
                 if c.get("pull_request_review_id") == review["id"] and not c.get("in_reply_to_id")]
     expected = sorted((f["path"], f["side"], f["line"], finding_body(f)) for f in receipt["output"]["findings"])
-    require(all(c["user"]["node_id"] == publisher_id and c["commit_id"] == head for c in comments)
+    require(all(c["user"]["node_id"] == publisher_id and c["commit_id"] == head
+                and c.get("original_commit_id", head) == head and c.get("subject_type", "line") == "line"
+                and type(c["line"]) is int
+                and c.get("start_line") is None and c.get("original_start_line") is None for c in comments)
             and sorted((c["path"], c["side"], c["line"], c["body"]) for c in comments) == expected,
             "published inline findings do not match the reviewed diff")
-    summary = "<!-- caravan-review:summary -->\n" + review["body"]
-    require(any(c["user"]["node_id"] == publisher_id and c["body"] == summary
-                for c in pages(read, f"issues/{number}/comments", key="id")), "summary not confirmed on GitHub")
+    summaries = [c["body"] for c in pages(read, f"issues/{number}/comments", key="id")
+                 if c["user"]["node_id"] == publisher_id and (c["body"] or "").startswith(SUMMARY_MARKER)]
+    require(summaries == [SUMMARY_MARKER + expected_body], "summary not confirmed on GitHub")
+    return integer(review["id"], minimum=1)
 
 
 def finding_body(finding):
@@ -211,15 +225,13 @@ def publish(request, *, number, base, head, fingerprint, author_id, publisher_id
                 and pr["head"]["sha"] == head and pr["state"] == "open" and not pr["draft"]
                 and still_current() == fingerprint, "publication revision or context changed")
 
-    marker = f"<!-- caravan-review:{fingerprint} -->"
-    summary_marker = "<!-- caravan-review:summary -->"
-    info = quoted(json.dumps(evidence, ensure_ascii=False, sort_keys=True))
-    body = marker + "\n" + quoted(output["summary"]) + "\n" + info
+    marker = review_marker(fingerprint)
+    body = review_body(fingerprint, output, evidence)
     check_current()
     reviews = pages(read, f"pulls/{number}/reviews", key="id")
     existing = [r for r in reviews if r["user"]["node_id"] == publisher_id
                 and r["commit_id"] == head and r["state"] == "COMMENTED"
-                and (r["body"] or "").startswith(marker + "\n")]
+                and (r["body"] or "").startswith(marker)]
     require(len(existing) <= 1, "duplicate authentic review records")
     if not existing:
         inline = [{"path": f["path"], "side": f["side"], "line": f["line"], "body": finding_body(f)}
@@ -231,9 +243,9 @@ def publish(request, *, number, base, head, fingerprint, author_id, publisher_id
                 and created["commit_id"] == head, "publisher identity or revision mismatch")
     comments = pages(read, f"issues/{number}/comments", key="id")
     own = [c for c in comments if c["user"]["node_id"] == publisher_id
-           and (c["body"] or "").startswith(summary_marker + "\n")]
+           and (c["body"] or "").startswith(SUMMARY_MARKER)]
     require(len(own) <= 1, "duplicate summary comments")
-    summary = summary_marker + "\n" + body
+    summary = SUMMARY_MARKER + body
     if not own or own[0]["body"] != summary:
         check_current()
         method, path = ("PATCH", f"issues/comments/{own[0]['id']}") if own else ("POST", f"issues/{number}/comments")

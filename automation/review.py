@@ -32,10 +32,11 @@ def digest(value):
     return hashlib.sha256(data.encode("utf-8")).hexdigest()
 
 
-def get_json(path):
+def get_json(path, *, repository=REPOSITORY):
     # Endpoints are generated here. Never use an API URL supplied by PR metadata.
+    endpoint = f"repos/{repository}" + (f"/{path}" if path else "")
     result = subprocess.run(
-        ["gh", "api", "--hostname", "github.com", f"repos/{REPOSITORY}/{path}"],
+        ["gh", "api", "--hostname", "github.com", "--method", "GET", endpoint],
         capture_output=True, timeout=30, check=False,
     )
     require(result.returncode == 0, "GitHub metadata unavailable")

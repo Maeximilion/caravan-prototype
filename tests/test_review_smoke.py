@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from automation import review
 from automation.review_adapters import PrivateLedger, finding_body, verify_publication
-from automation.review_attempt import snapshot
+from automation.review_attempt import publication_evidence, snapshot
 from automation.review_smoke import StageFiles, dispatch_identity, execute, main, subject_from_github
 from automation.review_transport import IDENTITY_QUERY, github_transport, messages_transport
 from test_review_attempt import Fixture
@@ -306,10 +306,11 @@ class OwnerSmokeTests(unittest.TestCase):
         self.f.api["pulls/7/comments" + self.f.page] = [
             comment, {**comment, "id": 9, "in_reply_to_id": 8, "body": "Fixed."},
             {**comment, "id": 10, "pull_request_review_id": 2}]
-        verify_publication(self.f.publisher, packet, receipt, "independent")
+        evidence = publication_evidence(self.f.config, packet, receipt)
+        verify_publication(self.f.api.__getitem__, packet, receipt, "independent", evidence=evidence)
         self.f.api["pulls/7/comments" + self.f.page][0]["line"] = 2
         with self.assertRaisesRegex(ValueError, "inline"):
-            verify_publication(self.f.publisher, packet, receipt, "independent")
+            verify_publication(self.f.api.__getitem__, packet, receipt, "independent", evidence=evidence)
 
     def test_workspace_header_from_smoke_entrypoint(self):
         workspace_id = "wrkspc_SyntheticApproved12345"

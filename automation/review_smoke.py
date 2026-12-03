@@ -14,7 +14,7 @@ from automation.review import (
 )
 from automation.review_adapters import PrivateLedger, verify_publication
 from automation.review_attempt import (
-    MAX_REVIEW_MICROUSD, IncompleteReview, infer, publish_attempt, reserve_attempt, resolve_ledger_host,
+    MAX_REVIEW_MICROUSD, IncompleteReview, infer, publication_evidence, publish_attempt, reserve_attempt, resolve_ledger_host,
     revision_eligible, settle_attempt, snapshot, standing_eligible, validate_config,
 )
 from automation.review_transport import (
@@ -84,7 +84,7 @@ def automatic_metadata(wakeup, base, read):
     return report, verified_pr
 
 
-def subject_from_github(number, base, read, config, *, wakeup=None):
+def subject_from_github(number, base, read, config, *, wakeup=None, governance=None):
     if wakeup is not None:
         report, pr = automatic_metadata(wakeup, base, read)
         require(report["state"] == "action_required" and "reason" not in report and report["pull_request"] == number,
@@ -107,7 +107,9 @@ def subject_from_github(number, base, read, config, *, wakeup=None):
     verify_validation_jobs(current, read)
     verify_validation_workflow(base, head, read)
     paths = changed_paths(number, pr["changed_files"], read)
-    verify_gate(pr, paths, read_policy("gates.json"), read_policy("issues.json"), read)
+    if governance is None:
+        governance = {name: read_policy(name) for name in ("gates.json", "issues.json")}
+    verify_gate(pr, paths, governance["gates.json"], governance["issues.json"], read)
     return pr, digest(config)
 
 
@@ -248,7 +250,11 @@ def execute(stage, *, files, config, clock, current=None, ledger=None, provider_
         require(receipt["fingerprint"] == identifier, "settled receipt mismatch")
         publish_attempt(config, packet, receipt, publisher, lambda: current()["identifier"])
         if files.get("approval").get("scope") == "eligible-prs":
-            verify_publication(publisher, packet, receipt, config["publisher_id"])
+            def read_published(path):
+                return publisher("GET", f"repos/{REPOSITORY}/{path}", None)
+
+            verify_publication(read_published, packet, receipt, config["publisher_id"],
+                               evidence=publication_evidence(config, packet, receipt))
             files.put("published", identifier)
     elif stage == "record-pilot":
         approval = files.get("approval")

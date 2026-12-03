@@ -1,0 +1,16 @@
+{
+    "FileVersion": 3,
+    "Category": "Games",
+    "Description": "Roads of Jade",
+    "Modules": [
+        {
+            "Name": "RoadsOfJade",
+            "Type": "Runtime",
+            "LoadingPhase": "Default"
+        }
+    ],
+    "DisableEnginePluginsByDefault": true,
+    "Plugins": [
+        { "Name": "OnlineSubsystemUtils", "Enabled": true }
+    ]
+}

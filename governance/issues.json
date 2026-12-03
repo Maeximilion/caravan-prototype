@@ -415,7 +415,7 @@
       "title": "[MMO-G02-05] Separate origin and job data",
       "plan_kind": "Work package",
       "dependencies": [
-        "MMO-G02-04",
+        "MMO-G02-01",
         "MMO-G01-07"
       ],
       "estimated_hours_min": 6,

@@ -106,6 +106,16 @@ def anchors(before, after, patch):
     return positions
 
 
+def inclusive_ranges(lines):
+    ranges = []
+    for line in lines:
+        if ranges and line == ranges[-1][1] + 1:
+            ranges[-1][1] = line
+        else:
+            ranges.append([line, line])
+    return ranges
+
+
 def collect(pr, fetch, *, approved_paths, max_bytes, publisher_id=None, include_changed_text=False):
     """Include trusted context and, when authorized, verified changed text from the public repository."""
     number, base, head = pr["number"], pr["base"]["sha"], pr["head"]["sha"]
@@ -168,7 +178,10 @@ def collect(pr, fetch, *, approved_paths, max_bytes, publisher_id=None, include_
             selected.append({key: row.get(key) for key in ("id", "body", "state", "path", "line",
                                                              "side", "in_reply_to_id", "commit_id")})
         discussion[name] = selected
+    changed_lines = {path: {side: inclusive_ranges(lines) for side, lines in sides.items()}
+                     for path, sides in sorted(allowed_lines.items())}
     manifest = {"base": base, "head": head, "title": pr["title"], "body": pr["body"],
+                "changed_lines": changed_lines,
                 "text": texts, "diff": diff, "discussion": discussion,
                 "commits": [{"sha": c["sha"], "message": c["commit"]["message"]} for c in commits]}
     payload = json.dumps(manifest, ensure_ascii=False).encode()

@@ -1,8 +1,56 @@
-"""Validate a mock model result against trusted file and diff-line coverage."""
+"""Validate model results against trusted file and diff-line coverage."""
 
+from enum import StrEnum
+import json
 import re
 
 from automation.review import REPOSITORY, SHA, digest, require
+from automation.source_check import prohibited
+
+
+class RejectionReason(StrEnum):
+    INVALID_JSON = "invalid_json"
+    PROTECTED_TEXT = "protected_text"
+    INVALID_SCHEMA = "invalid_schema"
+    INCOMPLETE = "incomplete"
+    LIMITATIONS = "limitations"
+    PATH_COVERAGE = "path_coverage"
+    INVALID_FINDINGS = "invalid_findings"
+    INVALID_ANCHOR = "invalid_anchor"
+
+
+class RejectedReview(ValueError):
+    """Content-free rejection that can be recorded alongside verified usage."""
+
+    def __init__(self, reason):
+        super().__init__(reason.value)
+        self.reason = reason
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise RejectedReview(RejectionReason.INVALID_JSON)
+    return fields
+
+
+def parse_result(text, allowed_lines):
+    try:
+        if not isinstance(text, str):
+            raise RejectedReview(RejectionReason.INVALID_JSON)
+        if prohibited("model-output.txt", text.encode("utf-8")):
+            raise RejectedReview(RejectionReason.PROTECTED_TEXT)
+        response = json.loads(text, object_pairs_hook=unique_fields)
+        decoded = json.dumps(response, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except RejectedReview:
+        raise
+    except (ValueError, RecursionError):
+        raise RejectedReview(RejectionReason.INVALID_JSON) from None
+    # Check decoded strings as well, since JSON escapes can hide protected content.
+    if prohibited("model-output.txt", decoded):
+        raise RejectedReview(RejectionReason.PROTECTED_TEXT)
+    checked_result(response, allowed_lines)
+    return response
 
 
 def fingerprint(*, repository, number, base, head, policy, prompt, manifest, model):
@@ -17,29 +65,38 @@ def fingerprint(*, repository, number, base, head, policy, prompt, manifest, mod
 
 
 def checked_result(response, allowed_lines):
-    require(isinstance(response, dict) and type(response.get("schema_version")) is int
-            and response.get("schema_version") == 1
-            and response.get("complete") is True, "incomplete review response")
-    require(isinstance(response.get("summary"), str) and response["summary"].strip(),
-            "review summary missing")
-    require(response.get("limitations") == [], "review reported a limitation")
-    coverage = response.get("coverage")
-    require(isinstance(coverage, list) and all(isinstance(path, str) for path in coverage)
-            and len(coverage) == len(set(coverage)) and set(coverage) == set(allowed_lines)
-            and bool(coverage), "changed paths not covered exactly once")
-    findings = response.get("findings")
-    require(isinstance(findings, list), "missing findings")
+    if (not isinstance(response, dict)
+            or response.keys() != {"schema_version", "complete", "summary", "limitations", "coverage", "findings"}
+            or type(response["schema_version"]) is not int or response["schema_version"] != 1
+            or type(response["complete"]) is not bool
+            or not isinstance(response["summary"], str) or not response["summary"].strip()
+            or not isinstance(response["limitations"], list)
+            or any(not isinstance(item, str) for item in response["limitations"])):
+        raise RejectedReview(RejectionReason.INVALID_SCHEMA)
+    if response["limitations"]:
+        raise RejectedReview(RejectionReason.LIMITATIONS)
+    if not response["complete"]:
+        raise RejectedReview(RejectionReason.INCOMPLETE)
+    coverage = response["coverage"]
+    if (not isinstance(coverage, list) or not coverage or any(not isinstance(path, str) for path in coverage)
+            or len(coverage) != len(set(coverage)) or set(coverage) != set(allowed_lines)):
+        raise RejectedReview(RejectionReason.PATH_COVERAGE)
+    findings = response["findings"]
+    if not isinstance(findings, list):
+        raise RejectedReview(RejectionReason.INVALID_FINDINGS)
     p2_count = 0
+    text_fields = {"title", "path", "scenario", "impact", "expected_behavior"}
+    finding_fields = text_fields | {"severity", "side", "line"}
     for finding in findings:
-        require(isinstance(finding, dict) and finding.get("severity") in ("P0", "P1", "P2"),
-                "unknown severity")
-        for field in ("title", "path", "scenario", "impact", "expected_behavior"):
-            require(isinstance(finding.get(field), str) and finding[field].strip(),
-                    "incomplete finding")
+        if (not isinstance(finding, dict) or finding.keys() != finding_fields
+                or finding["severity"] not in ("P0", "P1", "P2")
+                or any(not isinstance(finding[field], str) or not finding[field].strip() for field in text_fields)):
+            raise RejectedReview(RejectionReason.INVALID_FINDINGS)
         lines = allowed_lines.get(finding["path"], {})
-        side, line = finding.get("side"), finding.get("line")
-        require(side in ("LEFT", "RIGHT") and type(line) is int and line > 0
-                and line in lines.get(side, ()), "finding outside reviewed diff")
+        side, line = finding["side"], finding["line"]
+        if side not in ("LEFT", "RIGHT") or type(line) is not int or line <= 0 or line not in lines.get(side, ()):
+            raise RejectedReview(RejectionReason.INVALID_ANCHOR)
         p2_count += finding["severity"] == "P2"
-    require(p2_count <= 3, "too many ordinary P2 findings")
+    if p2_count > 3:
+        raise RejectedReview(RejectionReason.INVALID_FINDINGS)
     return "findings_require_triage" if findings else "mock_clean"

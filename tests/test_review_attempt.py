@@ -152,10 +152,58 @@ class ReviewAttemptTests(unittest.TestCase):
         f.config.update(include_changed_text=True, approved_paths=["README.md"], ledger_host=binding)
         packet = snapshot(f.config, lambda: (f.pr, review.digest(f.config)), f.api.__getitem__)
         self.assertEqual(set(packet["manifest"]["text"]), {"README.md", f.path})
+        self.assertEqual(packet["manifest"]["changed_lines"], {f.path: {"LEFT": [[1, 1]], "RIGHT": [[1, 1]]}})
         self.assertEqual(set(packet["lines"]), {f.path})
         f.api[f"git/trees/{'d' * 40}?recursive=1"]["tree"][0]["mode"] = "120000"
         with self.assertRaisesRegex(ValueError, "ineligible"):
             snapshot(f.config, lambda: (f.pr, review.digest(f.config)), f.api.__getitem__)
+
+    def test_request_ranges_match_verified_rename_lines_and_count_toward_limit(self):
+        f = Fixture()
+        destination = "docs/renamed.md"
+        for tree_id, path, body in (
+            ("c" * 40, f.path, b"before\nold a\nold b\ngap\nold c\n"),
+            ("d" * 40, destination, b"before\nnew\ngap\nnew a\nnew b\n"),
+        ):
+            oid = hashlib.sha1(f"blob {len(body)}\0".encode() + body).hexdigest()
+            f.api[f"git/trees/{tree_id}?recursive=1"]["tree"][0].update(path=path, sha=oid, size=len(body))
+            f.api[f"git/blobs/{oid}"] = {"sha": oid, "size": len(body), "encoding": "base64",
+                                        "content": base64.b64encode(body).decode()}
+        f.api["pulls/7/files" + f.page] = [{
+            "filename": destination, "previous_filename": f.path, "status": "renamed",
+            "patch": "@@ -2,4 +2,4 @@\n-old a\n-old b\n+new\n gap\n-old c\n+new a\n+new b",
+        }]
+        f.config["include_changed_text"] = True
+        get_packet = lambda: snapshot(f.config, lambda: (f.pr, review.digest(f.config)), f.api.__getitem__)
+        packet = get_packet()
+        request = json.dumps(packet["manifest"], ensure_ascii=False)
+        f.config["max_bytes"] = len(request.encode("utf-8")) - 1
+        with self.assertRaisesRegex(ValueError, "entire manifest"):
+            f.run()
+        self.assertEqual((f.entries, f.model_calls), ({}, 0))
+        f.config["max_bytes"] += 1
+        packet = get_packet()
+        expected = {destination: {"LEFT": [[2, 3], [5, 5]], "RIGHT": [[2, 2], [4, 5]]}}
+        original_model = f.model
+
+        def verify_request(path, headers, body):
+            sent = body["messages"][0]["content"]
+            self.assertEqual(sent, request)
+            self.assertEqual(json.loads(sent)["changed_lines"], expected)
+            response = original_model(path, headers, body)
+            finding = {"path": destination, "side": "LEFT", "line": 5, "severity": "P1",
+                       "title": "Synthetic finding", "scenario": "Example scenario",
+                       "impact": "Example impact", "expected_behavior": "Example fix"}
+            output = json.loads(response["content"][0]["text"])
+            response["content"][0]["text"] = json.dumps({**output, "coverage": [destination], "findings": [finding]})
+            return response
+
+        f.model = verify_request
+        self.assertEqual(f.run(), packet["identifier"])
+        review_body = f.posts[0][2]
+        self.assertIn(f'"manifest": "{review.digest(json.loads(request))}"', review_body["body"])
+        posted = review_body["comments"][0]
+        self.assertEqual((posted["path"], posted["side"], posted["line"]), (destination, "LEFT", 5))
 
     def test_isolated_transports_dispatch_only_expected_actions(self):
         sent = []
@@ -257,26 +305,53 @@ class ReviewAttemptTests(unittest.TestCase):
                 self.assertFalse(f.posts)
 
     def test_billed_invalid_reviews_are_discarded_and_never_retried(self):
-        for case in ("malformed JSON", "missing coverage", "refusal"):
+        finding = {"path": "docs/game.md", "side": "RIGHT", "line": 1, "severity": "P1",
+                   "title": "Synthetic finding", "scenario": "Example scenario",
+                   "impact": "Example impact", "expected_behavior": "Example fix"}
+        cases = {
+            "invalid_json": {},
+            "protected_text": {"summary": "sk-ant-" + "Z" * 25},
+            "invalid_schema": {"private_reasoning": "discard this"},
+            "incomplete": {"complete": False},
+            "limitations": {"complete": False, "limitations": ["private fixture limitation"]},
+            "path_coverage": {"coverage": []},
+            "invalid_anchor": {"findings": [{**finding, "line": 2}]},
+            "invalid_findings": {"findings": [{**finding, "severity": "P2"}] * 4},
+            "refusal": {},
+        }
+        for case, changes in cases.items():
             with self.subTest(case=case):
                 f = Fixture()
+
                 def change(response):
                     if case == "refusal":
                         response["stop_reason"] = "refusal"
                     text = response["content"][0]
                     output = json.loads(text["text"])
-                    output.update(summary="private-invalid-review-content", coverage=[])
-                    text["text"] = "{private-invalid-review-content" if case == "malformed JSON" else json.dumps(output)
+                    output["summary"] = "private-invalid-review-content"
+                    output.update(changes)
+                    text["text"] = "{private-invalid-review-content" if case == "invalid_json" else json.dumps(output)
+                    if case == "protected_text":
+                        text["text"] = text["text"].replace("sk-ant-", r"\u0073k-ant-")
+                    response["content"].insert(0, {"type": "thinking", "thinking": "private-fixture-reasoning",
+                                                   "signature": "fixture-signature"})
 
-                with self.assertRaisesRegex(ValueError, "Review incomplete"):
+                message = f"Review incomplete ({'refusal' if case == 'refusal' else 'invalid_review/' + case})."
+                with self.assertRaises(ValueError) as raised:
                     f.run(change_response=change)
+                self.assertEqual(str(raised.exception), message)
                 key, receipt = next(iter(f.receipts.items()))
                 self.assertEqual(receipt["incomplete_reason"], "refusal" if case == "refusal" else "invalid_review")
+                self.assertEqual(receipt.get("invalid_review_reason"), None if case == "refusal" else case)
                 self.assertNotIn("output", receipt)
-                self.assertNotIn("private-invalid-review-content", json.dumps(receipt))
+                stored = json.dumps(receipt)
+                for private in ("private-invalid-review-content", "private-fixture-reasoning", "fixture-signature",
+                                "discard this", "private fixture limitation", "sk-ant-"):
+                    self.assertNotIn(private, stored + message)
                 settled_revision = f.oid
-                with self.assertRaisesRegex(ValueError, "Review incomplete"):
+                with self.assertRaises(ValueError) as repeated:
                     f.run()
+                self.assertEqual(str(repeated.exception), message)
                 self.assertEqual((f.entries[key]["actual"], f.oid, f.model_calls, f.posts),
                                  (180, settled_revision, 1, []))
 

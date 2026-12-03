@@ -55,6 +55,26 @@ For an explicitly approved pin, provide the workspace ID as `anthropic_workspace
 
 The smoke controller checks the private ID against the trusted digest before reserving and checks it again before inference. Changing the pin changes the review fingerprint and requires a fresh approval. The inference transport supplies the header from the validated ID. An approval mismatch or an extra request header stops the attempt before sending. The first billed request reached the approved workspace. GitHub has yet to receive a verified complete live review.
 
+## Rotate or revoke review credentials
+
+If a credential may have leaked, revoke it at its issuer immediately. Disable the **PR review** workflow and cancel pending and active review runs. A request dispatched before cancellation may still be billed. Reconcile it against the provider log and private ledger before releasing its reservation. For a planned rotation, pause dispatch and let active runs finish first.
+
+Use the `review-api` environment on the default branch. The repository owner replaces each affected credential separately.
+
+| Credential | Replacement and verification |
+| --- | --- |
+| `ANTHROPIC_API_KEY` | Create a Developer API key with access to the approved workspace. Enter it at the hidden terminal prompt below. Confirm the workspace, spend limit, active consumers and expiry in the provider console. The workflow verifies access to the approved model before reserving funds. |
+| `REVIEW_LEDGER_TOKEN` | Issue a fine-grained GitHub token restricted to the private ledger repository, with Contents read/write and Metadata read. Replace the environment secret and check that the ledger retains its history, receipts and outstanding reservations. |
+| `REVIEW_PUBLISHER_PRIVATE_KEY` | Generate a key pair for the existing GitHub App and replace the environment secret using the full PEM through a protected input. Confirm the app is installed only on the game repository with its approved permissions. The workflow verifies its publisher identity before reservation. |
+
+For the provider key, run the command in an interactive terminal and paste the value when prompted. Keep the key out of command arguments, PR text and logs. [GitHub CLI secret input](https://cli.github.com/manual/gh_secret_set)
+
+```sh
+gh secret set ANTHROPIC_API_KEY --repo Maeximilion/roads-of-jade --env review-api
+```
+
+For planned rotation, retire the old credential at its issuer after installing the replacement. After suspected compromise, inspect issuer activity and revoke any exposed access tokens. Recheck the repositories and permissions granted to each replacement. Restore the workflow in the agreed mode. Refresh the private approval when the verified policy, workspace, cost perimeter or publisher changes. Record the date, scope, expiry and outstanding charges privately. A scheduled key change alone does not authorize an inference. [Anthropic Developer API keys](https://platform.claude.com/docs/en/manage-claude/api-keys) · [GitHub App key rotation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)
+
 ## Shared budget
 
 The monthly ceiling is **USD 50 across all consumers**. The offline ledger transitions use integer microdollars, round request bounds upward, reserve before dispatch, hold unknown usage, detect stale snapshots and settle an authenticated final amount at most once. Unresolved old-month reservations block rollover. A duplicate request returns the same state and grants no dispatch. The caller must commit a new reservation atomically against the old Git object SHA before making its single request. A process-local digest check alone cannot coordinate concurrent writers.

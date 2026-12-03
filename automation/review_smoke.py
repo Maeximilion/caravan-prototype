@@ -199,11 +199,7 @@ def execute(stage, *, files, config, clock, current=None, ledger=None, provider_
         return
     if stage == "reserve":
         require(files.get("identity") == config["publisher_id"], "publisher identity missing")
-        approval_head = None
-        if config["mode"] == OWNER_PILOT:
-            approval_head, approval = ledger.approval(with_head=True)
-        else:
-            approval = ledger.approval()
+        approval_head, approval = ledger.approval(with_head=True)
         require(not automatic or approval.get("scope") == "eligible-prs", "automatic review is not authorized")
         validate_approval(approval, packet, config, clock())
         files.put("approval", approval)

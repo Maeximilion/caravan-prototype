@@ -59,6 +59,7 @@ Every attempt preserves its logs under `game/Saved/Spike/run-*`, and every succe
 For a faster diagnostic while preparing a staged build, use `python automation/run_zone_probe.py --editor (Join-Path $engine 'Engine/Binaries/Win64/UnrealEditor.exe')`. That starts a headless dedicated server in the **Development Editor** executable with `-server` and two external editor executables with `-game`. The standalone route requires the built **Development Server** executable and verifies `UE_SERVER=1` in its runtime log.
 
 For the separate game-command scenario, see the [dedicated-server command probe](zone-command-probe.md).
+For latency, loss and normal reconnect, see the [local connection probe](zone-connection-probe.md).
 
 ## Measurement method
 

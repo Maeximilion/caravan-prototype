@@ -3,7 +3,7 @@
   "mode": "approved-inference",
   "candidate_model": "claude-sonnet-5-5",
   "approved_model": "claude-sonnet-5-5",
-  "prompt_version": 1,
+  "prompt_version": 2,
   "response_schema_version": 1,
   "tools": [],
   "max_calls_per_attempt": 1,
@@ -19,10 +19,15 @@
   "reference_paths_by_change": {
     "docs/review.md": [
       ".github/workflows/review-smoke.yml",
+      "automation/review.py",
       "automation/review_adapters.py",
       "automation/review_attempt.py",
+      "automation/review_budget.py",
+      "automation/review_collect.py",
+      "automation/review_result.py",
       "automation/review_smoke.py",
       "automation/review_transport.py",
+      "automation/review_verify.py",
       "governance/review-policy.json"
     ]
   },

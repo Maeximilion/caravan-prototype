@@ -140,6 +140,11 @@ class Fixture:
 class ScopedReferenceTests(unittest.TestCase):
     reference = ".github/workflows/review-smoke.yml"
 
+    def test_runbook_includes_its_verifier_and_budget_contracts(self):
+        paths = review.read_policy("review-policy.json")["reference_paths_by_change"]["docs/review.md"]
+        self.assertIn("automation/review_verify.py", paths)
+        self.assertIn("automation/review_budget.py", paths)
+
     def setUp(self):
         self.f = Fixture()
         self.base_tree = self.f.api[f"git/trees/{'c' * 40}?recursive=1"]["tree"]

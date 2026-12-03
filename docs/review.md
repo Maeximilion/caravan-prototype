@@ -9,7 +9,7 @@ python -B -m unittest discover -s tests -p "test_review*.py" -v
 python -B -m automation.review status
 ```
 
-The status command exits 2 while inference is inactive. Tests use synthetic inputs and make zero network requests.
+The status command reports the trusted mode and exits 2 because it performs no review. Tests use synthetic inputs and make zero network requests.
 
 ## What runs on GitHub
 
@@ -35,15 +35,17 @@ On 2 December 2026, the active main ruleset listed exactly `policy-check` and `a
 
 ## PR review workflow
 
-Paid reviews are paused in the trusted policy. In this mode the protected job is skipped for automatic events and owner dispatches. A future paid pilot requires explicit owner authorization and a matching private policy approval.
+The trusted policy is set to `owner-pilot`. Automatic events run the metadata job. Only the owner can dispatch a protected review on trusted `main` with a current private `scope: revision` approval for the exact PR number, base and head. The private approval must bind the current policy digest and a `maximum_review_microusd` of 2250000. The controller checks the approval before provider access and again for the ledger write. The conservative reservation must fit that limit.
 
-When enabled, the **PR review** workflow runs after successful PR validation for eligible same-repository PRs targeting `main`. Opening, reopening, marking ready, and pushing fixes each trigger validation. The protected job binds the authenticated validation attempt to the exact PR base and head. A repeat for a settled identical fingerprint can restore the published review without another inference. A closed or draft PR is skipped. Forks cannot enter the protected review path. Review-infrastructure changes use the separate owner dispatch on trusted `main`. It checks the current validation, unchanged validation workflow, eligible issue and both revisions. Only verified changed text and approved context are collected. Oversized, binary or excluded input stops before reservation.
+The **PR review** workflow runs after successful PR validation for eligible same-repository PRs targeting `main`. Opening, reopening, marking ready, and pushing fixes each trigger validation. Mode `approved-inference` can also enable protected automatic reviews under a standing approval. Mode `metadata-only` skips the protected job for all events. The protected job binds the authenticated validation attempt to the exact PR base and head. A closed or draft PR is skipped. Forks cannot enter the protected review path. Review-infrastructure changes use owner dispatch. It checks the current validation, unchanged validation workflow, eligible issue and both revisions. Oversized, binary or excluded input stops before reservation.
 
 The workflow checks its private authorization, verifies the pinned model through the read-only provider metadata endpoint and mints a short-lived GitHub App installation token for this repository. An empty key or failed model check stops before a reservation. Only the publisher can post a COMMENT review. The ledger writer is scoped to the private budget host. Its name is supplied as `REVIEW_LEDGER_HOST` and matched to its committed digest. The provider key is available only in the model check and inference steps. No PR code runs in the protected job.
 
 The `automation-state` branch contains `review-budget.json` and the private `review-approval.json`. Both an exact approval (PR number, base and head) and the owner's standing `scope: eligible-prs` approval bind the repository, publisher identity, pool, policy digest, workspace, evidence and UTC validity period. The standing approval has a maximum of 2.25 USD per review and 50 USD per calendar month. Account evidence must confirm that auto-reload is disabled or that no payment method is available. The private evidence also covers provider and workspace limits, billing period, isolation and the model's total context.
 
-The first standing reservation claims the pilot for its exact revision in the same atomic budget write. Other revisions wait until the independent bot's review, inline findings and summary have been read back from GitHub and the provider receipt is settled. A repeated event can finish publication from a previously saved receipt. A different fingerprint for the same base and head cannot bill the standing grant a second time. A known standard-price response with verified usage can settle even when the review is incomplete. An incomplete review cannot be published or unlock subsequent reviews. An unresolved provider charge retains the reservation. Inspect the ledger and provider record before any recovery. A clean review can have zero findings.
+The atomic budget write claims the repository, PR number, base and head. A different fingerprint for that revision cannot reserve again, including after an incomplete review. A repeat with the same fingerprint can finish publication from a previously saved complete receipt. A legacy reservation that identifies only the PR blocks a new fingerprint for that PR until its commits can be verified and recorded.
+
+The first standing reservation also claims the standing pilot. Other revisions under that grant wait until the independent bot's review, inline findings and summary have been read back from GitHub and the provider receipt is settled. A known standard-price response with verified usage can settle even when the review is incomplete. An incomplete review cannot be published or unlock subsequent reviews. An unresolved provider charge retains the reservation. Inspect the ledger and provider record before any recovery. A clean review can have zero findings.
 
 ## Optional Anthropic workspace pin
 

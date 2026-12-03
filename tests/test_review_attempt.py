@@ -303,8 +303,9 @@ class ReviewAttemptTests(unittest.TestCase):
         spent = f.config["max_monthly_usd"] * 1_000_000 - maximum
         f.entries[prior] = {"maximum": spent, "actual": spent, "month": "2026-12",
                             "price_version": f.config["approved_price_version"]}
-        first = {"number": 7, "identifier": "b" * 64}
-        second = {"number": 8, "identifier": "c" * 64}
+        manifest = {"base": f.base, "head": f.head}
+        first = {"number": 7, "identifier": "b" * 64, "manifest": manifest}
+        second = {"number": 8, "identifier": "c" * 64, "manifest": manifest}
         original_head = f.oid
         expected_heads = []
         confirmed = []
@@ -335,6 +336,51 @@ class ReviewAttemptTests(unittest.TestCase):
         self.assertIs(reserve_attempt(f.config, second, second_ledger, clock)["fresh"], False)
         self.assertEqual(f.oid, committed_head)
         self.assertEqual(expected_heads, [original_head, original_head])
+
+    def test_revision_claim_cannot_race_under_a_second_fingerprint(self):
+        f = Fixture()
+        clock = lambda: datetime(2026, 12, 1, tzinfo=timezone.utc)
+        packet = snapshot(f.config, lambda: (f.pr, review.digest(f.config)), f.api.__getitem__)
+        changed = dict(packet, identifier="b" * 64)
+        writer = PrivateLedger(f.ledger_api, host=f.host, pool="one")
+
+        def overlap(method, path, body):
+            if method == "POST":
+                self.assertTrue(reserve_attempt(f.config, changed, writer, clock)["fresh"])
+            return f.ledger_api(method, path, body)
+
+        competing_writer = PrivateLedger(overlap, host=f.host, pool="one")
+        with self.assertRaisesRegex(ValueError, "ledger write conflicted"):
+            reserve_attempt(f.config, packet, competing_writer, clock)
+        with self.assertRaisesRegex(ValueError, "revision already claimed"):
+            reserve_attempt(f.config, packet, writer, clock)
+        self.assertFalse(reserve_attempt(f.config, changed, writer, clock)["fresh"])
+        self.assertEqual(list(f.entries), [changed["identifier"]])
+
+    def test_legacy_unattributed_reservation_blocks_only_its_pr(self):
+        f = Fixture()
+        clock = lambda: datetime(2026, 12, 1, tzinfo=timezone.utc)
+        packet = snapshot(f.config, lambda: (f.pr, review.digest(f.config)), f.api.__getitem__)
+        writer = PrivateLedger(f.ledger_api, host=f.host, pool="one")
+        legacy = "b" * 64
+        f.entries[legacy] = {"subject": f"{review.REPOSITORY}#7", "month": "2026-12", "maximum": 200,
+                             "actual": 100, "price_version": "test", "receipt": {"incomplete_reason": "max_tokens"}}
+        with self.assertRaisesRegex(ValueError, "legacy reservation unresolved"):
+            reserve_attempt(f.config, packet, writer, clock)
+        self.assertFalse(reserve_attempt(f.config, dict(packet, identifier=legacy), writer, clock)["fresh"])
+        self.assertTrue(reserve_attempt(f.config, dict(packet, number=8), writer, clock)["fresh"])
+        self.assertNotIn("revision", f.entries[legacy])
+
+    def test_settled_known_revision_allows_a_different_base_or_head(self):
+        for changed in ("base", "head"):
+            with self.subTest(changed=changed):
+                f = Fixture()
+                clock = lambda: datetime(2026, 12, 1, tzinfo=timezone.utc)
+                f.run()
+                packet = {"number": 7, "identifier": "c" * 64, "manifest": {"base": f.base, "head": f.head}}
+                packet["manifest"][changed] = "e" * 40
+                writer = PrivateLedger(f.ledger_api, host=f.host, pool="one")
+                self.assertTrue(reserve_attempt(f.config, packet, writer, clock)["fresh"])
 
     def test_lost_reservation_confirmation_does_not_authorize_recovery_dispatch(self):
         f = Fixture()

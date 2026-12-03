@@ -3,11 +3,14 @@
 from datetime import datetime, timezone
 import re
 
-from automation.review import REPOSITORY, digest, require
+from automation.review import INFERENCE_MODES, OWNER_PILOT, REPOSITORY, SHA, digest, require
 from automation.review_adapters import PROMPT, ask_messages, publish
 from automation.review_budget import maximum_cost, reserve, settle
 from automation.review_collect import collect
 from automation.review_result import fingerprint
+
+
+MAX_REVIEW_MICROUSD = 2_250_000
 
 
 class IncompleteReview(ValueError):
@@ -30,8 +33,14 @@ def resolve_ledger_host(binding, supplied):
     return binding
 
 
-def validate_config(config):
-    require(config.get("mode") == "approved-inference"
+def attempt_maximum(config):
+    return maximum_cost(config["input_token_bound"], config["output_token_limit"],
+                        config["input_price_per_million_microusd"], config["output_price_per_million_microusd"])
+
+
+def validate_config(config, *, automatic=False):
+    mode = config.get("mode")
+    require(mode in INFERENCE_MODES
             and all(config.get(k) for k in ("approved_model", "pool", "ledger_host", "publisher_id",
                                             "approved_price_version", "approved_paths",
                                             "bounded_account_evidence", "isolation_evidence",
@@ -48,6 +57,9 @@ def validate_config(config):
     require(type(config.get("verified_model_context_tokens")) is int
             and 0 < config["verified_model_context_tokens"] <= config["input_token_bound"],
             "the model's complete context is not covered by the reservation")
+    if mode == OWNER_PILOT:
+        require(not automatic, "owner pilot requires an owner dispatch")
+        require(attempt_maximum(config) <= MAX_REVIEW_MICROUSD, "per-review authorization exceeded")
 
 
 def snapshot(config, subject, read):
@@ -66,10 +78,32 @@ def snapshot(config, subject, read):
             "lines": lines, "identifier": identifier}
 
 
+def revision_identity(packet):
+    manifest = packet["manifest"]
+    number, base, head = packet["number"], manifest["base"], manifest["head"]
+    require(type(number) is int and number > 0 and SHA.fullmatch(base) and SHA.fullmatch(head),
+            "invalid review revision")
+    return f"{REPOSITORY}#{number}", [number, base, head]
+
+
+def revision_eligible(entries, packet):
+    if packet["identifier"] in entries:
+        return True
+    subject, revision = revision_identity(packet)
+    for entry in entries.values():
+        stored_subject, stored_revision = entry.get("subject"), entry.get("revision")
+        if stored_subject in (None, subject) and stored_revision == revision:
+            return False
+        if stored_subject == subject:
+            # Older exact approvals recorded the PR without its commits.
+            if not (isinstance(stored_revision, list) and len(stored_revision) == 3
+                    and stored_revision[0] == revision[0]
+                    and all(isinstance(sha, str) and SHA.fullmatch(sha) for sha in stored_revision[1:])):
+                return False
+    return True
+
+
 def standing_eligible(entries, packet, grant):
-    revision = [packet["number"], packet["manifest"]["base"], packet["manifest"]["head"]]
-    if any(key != packet["identifier"] and entry.get("revision") == revision for key, entry in entries.items()):
-        return False
     pilots = [(key, entry) for key, entry in entries.items() if entry.get("pilot_grant") == grant]
     require(len(pilots) <= 1, "conflicting pilot records")
     if not pilots:
@@ -80,7 +114,7 @@ def standing_eligible(entries, packet, grant):
         and (pilot.get("receipt") or {}).get("fingerprint") == key)
 
 
-def reserve_attempt(config, packet, private_ledger, clock, *, grant=None):
+def reserve_attempt(config, packet, private_ledger, clock, *, grant=None, approval_head=None):
     require(private_ledger.pool == config["pool"] and
             private_ledger.host == resolve_ledger_host(config["ledger_host"], private_ledger.host),
             "wrong approved ledger")
@@ -88,26 +122,31 @@ def reserve_attempt(config, packet, private_ledger, clock, *, grant=None):
     now = clock()
     require(isinstance(now, datetime) and now.utcoffset() == timezone.utc.utcoffset(now), "UTC clock required")
     month = now.strftime("%Y-%m")
-    amount = maximum_cost(config["input_token_bound"], config["output_token_limit"],
-                          config["input_price_per_million_microusd"], config["output_price_per_million_microusd"])
-    if grant is not None:
-        require(amount <= 2_250_000, "per-review authorization exceeded")
-    subject_name = f"{REPOSITORY}#{packet['number']}"
+    amount = attempt_maximum(config)
+    owner_pilot = config["mode"] == OWNER_PILOT
+    if owner_pilot:
+        require(approval_head and grant is None, "a current exact owner approval is required")
+    if grant is not None or owner_pilot:
+        require(amount <= MAX_REVIEW_MICROUSD, "per-review authorization exceeded")
+    subject_name, revision = revision_identity(packet)
+
     def hold(entries):
+        require(revision_eligible(entries, packet), "review revision already claimed or legacy reservation unresolved")
         if grant is not None:
-            require(standing_eligible(entries, packet, grant), "pilot or revision already claimed")
+            require(standing_eligible(entries, packet, grant), "pilot already claimed")
         require(not any(key != identifier and e["actual"] is None and e.get("subject") == subject_name
                         for key, e in entries.items()), "another inference may still be active for this PR")
         updated = reserve(entries, identifier, expected_digest=digest(entries), month=month,
                           maximum=amount, price_version=config["approved_price_version"], cap_usd=config["max_monthly_usd"])
         if updated is not entries:
             updated[identifier]["subject"] = subject_name
-            if grant is not None:
-                updated[identifier]["revision"] = [packet["number"], packet["manifest"]["base"], packet["manifest"]["head"]]
-                if not any(e.get("pilot_grant") == grant for e in entries.values()):
-                    updated[identifier]["pilot_grant"] = grant
+            updated[identifier]["revision"] = revision
+            if grant is not None and not any(e.get("pilot_grant") == grant for e in entries.values()):
+                updated[identifier]["pilot_grant"] = grant
         return updated
-    return {"fresh": private_ledger.change(hold), "month": month, "identifier": identifier}
+
+    return {"fresh": private_ledger.change(hold, expected_head=approval_head), "month": month,
+            "identifier": identifier}
 
 
 def infer(config, packet, reservation, inference, clock):

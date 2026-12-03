@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "mode": "metadata-only",
+  "mode": "owner-pilot",
   "candidate_model": "claude-sonnet-5-5",
   "approved_model": "claude-sonnet-5-5",
   "prompt_version": 1,
@@ -23,7 +23,7 @@
   "input_token_bound": 1050000,
   "output_token_limit": 14000,
   "max_bytes": 524288,
-  "bounded_account_evidence": "578d84a0fa08507c85335d8854b463b5a2ac4c7a909bb0ef9f48b37e99dadb7a",
+  "bounded_account_evidence": "9aed321dcb15ae57e01536d1bc6e638216ebac9510a42cc3a9a4de792eb6c886",
   "isolation_evidence": "0fda4a192b273533a46af0f836078853527f132edd1b734133f2b8ac4bcbd635",
   "absolute_input_bound_evidence": "5f2690aa0595cb7dee8321ca61b38c49d995e4dc68073907b351af4716c7b1f7",
   "auto_topup": false,

@@ -1,12 +1,14 @@
 {
   "schema_version": 1,
-  "project_state": "paused",
-  "active_gate": null,
+  "project_state": "running",
+  "active_gate": "G02",
   "completed_gates": [
     "G00",
     "G01"
   ],
   "suspended_gate": null,
-  "resume_target": "G02",
-  "eligible_issues": []
+  "resume_target": null,
+  "eligible_issues": [
+    "MMO-G02-01"
+  ]
 }
